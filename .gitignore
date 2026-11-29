@@ -51,3 +51,5 @@ use/*/
 
 tests/users.sqlite3
 debian/usr/bin/tgadmin
+
+.zcode/
