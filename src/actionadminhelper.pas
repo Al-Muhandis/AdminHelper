@@ -39,11 +39,13 @@ type
     function GetBotORM: TBotORM;
     function GetCurrent: TCurrentEvent;
     { Resolves the group title and the t.me link of a moderated chat, with
-      the ID-only fallback for chats the bot is no longer a member of }
-    procedure GroupButtonData(aChat: Int64; out aName, aURL: String);
+      the ID-only fallback for chats the bot is no longer a member of;
+      aInfo collects the identity lines for the message text: the public
+      @username and the numeric chat ID }
+    procedure GroupChatData(aChat: Int64; out aName, aURL, aInfo: String);
     { The inline keyboard of the per-group settings screen: the notification
       toggle, the back entry and the jump link; appends the screen text
-      (the header with the group title) to aMsg }
+      (the header with the group title and the identity lines) to aMsg }
     function GroupSettingsMarkup(aUser, aChat: Int64; var aMsg: String): TReplyMarkup;
     { The rating, the status and the rank hint: the part of the /settings
       screen above the group list }
@@ -113,6 +115,7 @@ resourcestring
     'The bot also turns the notifications off itself when it cannot deliver a message to you';
   _sNoGrps=             'You are not receiving moderation notifications in any group yet';
   _sGrpSttngs=          '⚙️ Group settings: %s';
+  _sGrpId=              'ID: %d';
   _sNtfBtnOn=           'Notifications: on';
   _sNtfBtnOff=          'Notifications: off';
   _sJnBtnOn=            'New members: on';
@@ -325,7 +328,7 @@ var
   aChatMember: TChatMember;
   aKB: TInlineKeyboard;
   aRow: TInlineKeyboardButtons;
-  aName, aURL: String;
+  aName, aURL, aInfo: String;
   aHasChats: Boolean;
 
 begin
@@ -343,7 +346,7 @@ begin
           aMsg+=LineEnding+_sYrGrps+LineEnding+_sNtfLgnd;
           aKB:=Result.CreateInlineKeyBoard;
         end;
-        GroupButtonData(aChatMember.Chat, aName, aURL);
+        GroupChatData(aChatMember.Chat, aName, aURL, aInfo);
         aRow:=aKB.Add;
         aRow.AddButtonUrl(aName, aURL);
         { The flag shows the effective state; the callback carries the new
@@ -364,12 +367,16 @@ begin
 end;
 
 { Falls back to what the chat ID alone can tell when the bot is no longer
-  in the chat and getChat fails: t.me/c/ links open for members anyway }
-procedure TAdminHelper.GroupButtonData(aChat: Int64; out aName, aURL: String);
+  in the chat and getChat fails: t.me/c/ links open for members anyway.
+  aInfo names the group beyond the title for the message text: the public
+  @username everyone can open and the numeric ID that survives renamings;
+  empty in the fallback where the shown name already is the ID }
+procedure TAdminHelper.GroupChatData(aChat: Int64; out aName, aURL, aInfo: String);
 var
   aChatObj: TTelegramChatObj;
 begin
   aName:=EmptyStr;
+  aInfo:=EmptyStr;
   aChatObj:=nil;
   if Bot.getChat(aChat, aChatObj) then
     try
@@ -377,6 +384,10 @@ begin
       if aName.IsEmpty then
         aName:='@'+aChatObj.Username;
       aURL:=BuildMsgUrl(aChatObj);
+      { The @username line is skipped when the name already is that handle }
+      if (not aChatObj.Username.IsEmpty) and (aName<>'@'+aChatObj.Username) then
+        aInfo+=LineEnding+'@'+aChatObj.Username;
+      aInfo+=LineEnding+Format(_sGrpId, [aChat]);
     finally
       aChatObj.Free;
     end
@@ -398,13 +409,16 @@ var
   aChatMember: TChatMember;
   aKB: TInlineKeyboard;
   aRow: TInlineKeyboardButtons;
-  aName, aURL: String;
+  aName, aURL, aInfo: String;
   aJoinNotifyOn: Boolean;
   aNotifyOn: Boolean;
 begin
   Result:=TReplyMarkup.Create;
-  GroupButtonData(aChat, aName, aURL);
+  GroupChatData(aChat, aName, aURL, aInfo);
+  { The screen carries the group identity in the text itself: the title in
+    the header, then the @username and the numeric ID on their own lines }
   aMsg+=Format(_sGrpSttngs, [aName]);
+  aMsg+=aInfo;
   { The toggles show the effective state like the list flags do }
   aJoinNotifyOn:=False;
   aNotifyOn:=False;

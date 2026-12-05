@@ -41,6 +41,11 @@ msgctxt "actionadminhelper._sdbgspminf"
 msgid "Ln spam probability: %n, Ln ham probability: %n. Spam Factor: %n"
 msgstr ""
 
+#: actionadminhelper._sgrpid
+#, object-pascal-format
+msgid "ID: %d"
+msgstr ""
+
 #: actionadminhelper._sgrpsttngs
 #, object-pascal-format
 msgid "⚙️ Group settings: %s"
