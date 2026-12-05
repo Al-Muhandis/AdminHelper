@@ -83,13 +83,13 @@ validate_binary() {
     fi
 }
 
-normalize_maintainer_scripts() {
-    local script
-    for script in "${STAGING_DIR}/DEBIAN/postinst" "${STAGING_DIR}/DEBIAN/postrm"; do
-        if [ -f "${script}" ]; then
-            sed -i 's/\r$//' "${script}"
-        fi
-    done
+normalize_text_files() {
+    # Windows checkouts with core.autocrlf=true hand over every text file
+    # with CRLF: dpkg-deb rejects the conffiles, systemd and logrotate would
+    # read values with trailing carriage returns. Everything staged is text
+    # except the binary in usr/bin, so normalize the rest wholesale
+    find "${STAGING_DIR}" -type f ! -path "${STAGING_DIR}/usr/bin/*" \
+        -exec sed -i 's/\r$//' {} +
 }
 
 # ---------------------------------------------------------------------------
@@ -108,7 +108,6 @@ mkdir -p "${BUILD_DIR}"
 
 # Copy staging from sources in /tmp — here chmod works correctly
 cp -r "${SCRIPT_DIR}/debian" "${STAGING_DIR}"
-normalize_maintainer_scripts
 
 # Include db_schema.sql — used by postinst to initialize the database
 mkdir -p "${STAGING_DIR}/usr/share/${PACKAGE_NAME}"
@@ -118,6 +117,8 @@ cp "${SCRIPT_DIR}/src/db_schema.sql" "${STAGING_DIR}/usr/share/${PACKAGE_NAME}/d
 # postinst will fill in DB credentials automatically
 mkdir -p "${STAGING_DIR}/etc/${PACKAGE_NAME}"
 cp "${SCRIPT_DIR}/src/tgadmin.json" "${STAGING_DIR}/etc/${PACKAGE_NAME}/tgadmin.json"
+
+normalize_text_files
 
 # Set permissions
 find "${STAGING_DIR}" -type d -exec chmod 0755 {} \;
