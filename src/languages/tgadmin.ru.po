@@ -65,6 +65,14 @@ msgctxt "actionadminhelper._sinspctdmsgwschckdot"
 msgid "The message has already been verified"
 msgstr ""
 
+#: actionadminhelper._sjnbtnoff
+msgid "New members: off"
+msgstr "Новые участники: выкл."
+
+#: actionadminhelper._sjnbtnon
+msgid "New members: on"
+msgstr "Новые участники: вкл."
+
 #: actionadminhelper._snogrps
 msgid "You are not receiving moderation notifications in any group yet"
 msgstr ""
@@ -178,6 +186,15 @@ msgstr ""
 msgctxt "telegram_cmn._smybitsspm"
 msgid "\"Probably it's a spam\". More info..."
 msgstr ""
+
+#: telegram_cmn._snwmmbr
+msgid "New member"
+msgstr "Новый участник"
+
+#: telegram_cmn._snwmmbrjnd
+#, object-pascal-format
+msgid "New member in [%2:s](%3:s): #`%0:d` [%1:s](tg://user?id=%0:d)"
+msgstr "Новый участник в [%2:s](%3:s): #`%0:d` [%1:s](tg://user?id=%0:d)"
 
 #: telegram_cmn._snxtrnk
 #, object-pascal-format

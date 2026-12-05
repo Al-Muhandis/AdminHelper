@@ -41,6 +41,7 @@ type
   TChatMember = class(THelperObjctRoot)
   private
     FChat: Int64;
+    FJoinNotify: Boolean;
     FModerator: Boolean;
     FNotifyOk: Boolean;
     FNotifyOn: Boolean;
@@ -60,6 +61,10 @@ type
     { The moderator's own opt-in from /settings: survives /update, unlike
       NotifyOk. A notification is sent only when both are True }
     property NotifyOn: Boolean read FNotifyOn write FNotifyOn;
+    { The per-group opt-in for the "new member joined" notifications: off for
+      a fresh row, survives /update like NotifyOn; delivery still follows
+      NotifyOk }
+    property JoinNotify: Boolean read FJoinNotify write FJoinNotify;
   end;
 
   { TMembership }
@@ -191,6 +196,9 @@ type
     { The /settings flag: turning on also clears NotifyOk, the user is
       obviously reachable while talking to the bot }
     procedure SetUserNotify(aChat, aUser: Int64; aOn: Boolean);
+    { The per-group new-members opt-in: the same delivery reset as
+      SetUserNotify, off for a freshly created row }
+    procedure SetUserJoinNotify(aChat, aUser: Int64; aOn: Boolean);
     { Clears stale NotifyOk=False marks: the user has just contacted the bot }
     procedure ResetNotifyErrors(aUser: Int64);
     function GetReaction(aInspectedChat, aInspectedUser: Int64): Boolean;
@@ -302,6 +310,7 @@ begin
   FModerator:=False;
   FNotifyOk:=True;
   FNotifyOn:=True;
+  FJoinNotify:=False;
 end;
 
 { TMembership }
@@ -882,6 +891,19 @@ begin
   if not opChatMembers.Get() then
     Exit;
   opChatMembers.Entity.NotifyOn:=aOn;
+  if aOn then
+    opChatMembers.Entity.NotifyOk:=True;
+  opChatMembers.Modify(False);
+  opChatMembers.Apply;
+end;
+
+procedure TBotORM.SetUserJoinNotify(aChat, aUser: Int64; aOn: Boolean);
+begin
+  opChatMembers.Entity.Chat:=aChat;
+  opChatMembers.Entity.User:=aUser;
+  if not opChatMembers.Get() then
+    Exit;
+  opChatMembers.Entity.JoinNotify:=aOn;
   if aOn then
     opChatMembers.Entity.NotifyOk:=True;
   opChatMembers.Modify(False);

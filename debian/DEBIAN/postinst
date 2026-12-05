@@ -216,6 +216,7 @@ SQL
                 ensure_column complaints createdat "bigint NOT NULL DEFAULT 0"
                 ensure_column chatmembers notifyok "tinyint(1) NOT NULL DEFAULT 1"
                 ensure_column chatmembers notifyon "tinyint(1) NOT NULL DEFAULT 1"
+                ensure_column chatmembers joinnotify "tinyint(1) NOT NULL DEFAULT 0"
 
                 # Write credentials to tgadmin.json
                 json_set \

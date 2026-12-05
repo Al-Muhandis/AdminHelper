@@ -30,6 +30,7 @@ type
     procedure ComplaintNotDuplicated;
     procedure ModeratorRoundtripKeepsNotifyOk;
     procedure NotifyPreferencesRoundtrip;
+    procedure JoinNotifyRoundtrip;
     procedure MembershipNewbieDetection;
     procedure GetMessageReconnectsAfterKill;
   end;
@@ -359,6 +360,52 @@ begin
     AssertTrue('opt-in must be stored', aMembers[0].NotifyOn);
     AssertTrue('turning on while talking to the bot must clear unreachable',
       aMembers[0].NotifyOk);
+  finally
+    aMembers.Free;
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.JoinNotifyRoundtrip;
+var
+  ORM: TBotORM;
+  aUsers: TInt64List;
+  aMembers: TopfChatMembers.TEntities;
+
+  procedure ReadBack;
+  begin
+    ORM.GetModeratedChats(4243, aMembers);
+    AssertTrue('one moderated chat expected', aMembers.Count=1);
+  end;
+
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  aMembers:=TopfChatMembers.TEntities.Create;
+  try
+    aUsers:=TInt64List.Create;
+    try
+      aUsers.Add(4243);
+      ORM.AddChatMembers(-100505, True, aUsers);
+    finally
+      aUsers.Free;
+    end;
+    ReadBack;
+    AssertFalse('the new-members opt-in must default to off', aMembers[0].JoinNotify);
+    AssertTrue('moderation opt-in must be unaffected by the join default', aMembers[0].NotifyOn);
+    { The opt-in stored with the same delivery reset as the notifications flag }
+    ORM.SetUserJoinNotify(-100505, 4243, True);
+    aMembers.Clear;
+    ReadBack;
+    AssertTrue('the new-members opt-in must be stored', aMembers[0].JoinNotify);
+    AssertTrue('turning on while talking to the bot must clear unreachable',
+      aMembers[0].NotifyOk);
+    AssertTrue('the join toggle must not flip the moderation opt-in', aMembers[0].NotifyOn);
+    ORM.SetUserJoinNotify(-100505, 4243, False);
+    aMembers.Clear;
+    ReadBack;
+    AssertFalse('the new-members opt-out must be stored', aMembers[0].JoinNotify);
+    AssertTrue('opt-out must not mark unreachable', aMembers[0].NotifyOk);
   finally
     aMembers.Free;
     ORM.Free;

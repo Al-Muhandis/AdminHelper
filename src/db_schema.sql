@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS `chatmembers` (
   `moderator` tinyint(1) NOT NULL,
   `notifyok` tinyint(1) NOT NULL DEFAULT 1,
   `notifyon` tinyint(1) NOT NULL DEFAULT 1,
+  `joinnotify` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`chat`,`user`),
   KEY `chat` (`chat`)
 );

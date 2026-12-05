@@ -54,6 +54,10 @@ type
       aIsReaction: Boolean = False);
     procedure SendToModerator(aModerator: Int64; aIsDefinitelySpam, aIsPreventively: Boolean;
       var aIsUserPrivacy: Boolean; aIsReaction: Boolean = False);
+    { Announces the freshly joined member (the inspected one) to the moderators
+      who opted in for the per-group new-members notifications; the known
+      global spammers are reported by the preventive-ban path instead }
+    procedure NotifyNewMember;
     property ContentType: TContentType read FContentType write FContentType;
     property IsExternalReply: Boolean read FIsExternalReply write FIsExternalReply;
     property InspectedChat: TTelegramChatObj read FInspectedChat write FInspectedChat;
@@ -84,6 +88,11 @@ function RouteCmdNotify(aChat: Int64; aOn: Boolean): String;
 function RouteCmdGroupSettings(aChat: Int64): String; overload;
 { The flag toggle on the per-group screen: returns to that screen redrawn }
 function RouteCmdGroupSettings(aChat: Int64; aOn: Boolean): String; overload;
+{ The new-members toggle on the per-group screen: the trailing marker selects
+  the join flag, the plain form keeps controlling the notification flag }
+function RouteCmdGroupSettingsJoin(aChat: Int64; aOn: Boolean): String;
+{ The Spam button of the new-member notification: bans the just-joined user }
+function RouteCmdJoinSpam(aChat, aUser: Int64): String;
 { Returns from the per-group screen to the general settings list }
 function RouteCmdSettingsBack: String;
 function RouteMsgUsrPrvcy: String;
@@ -109,9 +118,11 @@ const
   _dSttngs =     'set'; { callback route of the /settings notification flag }
   _dGrpSet =     'gset'; { callback route of the per-group settings screen }
   _dSetBack =    'setb'; { callback route back to the settings list }
+  _dJnSpm =      'jspam'; { callback route: ban a just-joined member as spam }
   _dRctn =       'reaction';
   _dtR=          'r';  // rollback ban action
   _dtRC=         'rc'; // confirmation of rollback ban action
+  _dtJn=         'jn'; // selects the new-members flag on the per-group screen
 
 resourcestring
   _sInspctdUsr='Inspected user';
@@ -129,6 +140,8 @@ uses
 
 resourcestring
   _sPrvntvlyBnd= 'The user #`%0:d` [%1:s](tg://user?id=%0:d) was preventively banned';
+  _sNwMmbr=      'New member';
+  _sNwMmbrJnd=   'New member in [%2:s](%3:s): #`%0:d` [%1:s](tg://user?id=%0:d)';
   _sSpmRctn=     'Spam reaction';
   _sIsThsRctnSpm='Is this reaction spam? Emojies: %s';
   _sInspctdMsg=  'Inspected message';
@@ -203,6 +216,16 @@ end;
 function RouteCmdGroupSettings(aChat: Int64; aOn: Boolean): String;
 begin
   Result:=_dGrpSet+' '+aChat.ToString+' '+Ord(aOn).ToString;
+end;
+
+function RouteCmdGroupSettingsJoin(aChat: Int64; aOn: Boolean): String;
+begin
+  Result:=RouteCmdGroupSettings(aChat, aOn)+' '+_dtJn;
+end;
+
+function RouteCmdJoinSpam(aChat, aUser: Int64): String;
+begin
+  Result:=_dJnSpm+' '+aChat.ToString+' '+aUser.ToString;
 end;
 
 function RouteCmdSettingsBack: String;
@@ -526,6 +549,68 @@ begin
     for aUserID in aFailed do
     begin
       ORM.MarkModeratorUndeliverable(FInspectedChat.ID, aUserID);
+      Bot.Logger.Error(Format('Moderator #%d does not receive notifications (chat not opened or bot blocked); skipped until the next /update', [aUserID]));
+    end;
+  finally
+    aFailed.Free;
+    aChatMembers.Free;
+  end;
+end;
+
+{ The chat and the joined user are the inspected ones assigned by the caller.
+  The Spam button lets a moderator ban the newcomer before he posts anything;
+  a failed delivery marks the moderator unreachable exactly like the
+  moderation notifications do }
+procedure TCurrentEvent.NotifyNewMember;
+var
+  aBtn: TInlineKeyboardButton;
+  aChatMembers: TopfChatMembers.TEntities;
+  aChatName, aURL, aUserCaption: String;
+  aFailed: TInt64List;
+  aKB: TInlineKeyboard;
+  aLine: TInlineKeyboardButtons;
+  aReplyMarkup: TReplyMarkup;
+  aChatMember: TChatMember;
+  aUserID: Int64;
+begin
+  aChatMembers:=TopfChatMembers.TEntities.Create;
+  aFailed:=TInt64List.Create;
+  try
+    { The chat object of the update carries the title even where getChat
+      would fail, so the jump link is built from it directly }
+    aChatName:=InspectedChat.Title;
+    if aChatName.IsEmpty then
+      aChatName:='@'+InspectedChat.Username;
+    aURL:=BuildMsgUrl(InspectedChat);
+    aUserCaption:=CaptionFromUser(InspectedUser);
+    ORM.GetModeratorsByChat(InspectedChat.ID, aChatMembers);
+    for aChatMember in aChatMembers do
+      if aChatMember.Moderator and aChatMember.NotifyOk and aChatMember.JoinNotify then
+      begin
+        aReplyMarkup:=TReplyMarkup.Create;
+        try
+          aKB:=aReplyMarkup.CreateInlineKeyBoard;
+          aKB.Add.AddButtonUrl(Format(_sBtnPair, [_sNwMmbr, aUserCaption]),
+            Format(_dTgUsrUrl, [InspectedUser.ID]));
+          aLine:=aKB.Add;
+          aBtn:=TInlineKeyboardButton.Create('Spam');
+          aBtn.Style:='danger';
+          aBtn.callback_data:=RouteCmdJoinSpam(InspectedChat.ID, InspectedUser.ID);
+          aLine.Add(aBtn);
+          aKB.Add.AddButtonUrl(_emjMonocle+' '+aChatName, aURL);
+          Bot.sendMessage(aChatMember.User, Format(_sNwMmbrJnd,
+            [InspectedUser.ID, aUserCaption, aChatName, aURL]), pmMarkdown, False, aReplyMarkup);
+        finally
+          aReplyMarkup.Free;
+        end;
+        if MessageUnreachable(Bot) then
+          aFailed.Add(aChatMember.User);
+      end;
+    { Mark only after the iteration: reusing the ORM entity mid-iteration
+      invalidates the list being walked (access violation) }
+    for aUserID in aFailed do
+    begin
+      ORM.MarkModeratorUndeliverable(InspectedChat.ID, aUserID);
       Bot.Logger.Error(Format('Moderator #%d does not receive notifications (chat not opened or bot blocked); skipped until the next /update', [aUserID]));
     end;
   finally

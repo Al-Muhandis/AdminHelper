@@ -19,6 +19,8 @@ type
     procedure ProbablySpamRouteFormat;
     procedure NotifyRouteFormat;
     procedure GroupSettingsRouteFormat;
+    procedure GroupSettingsJoinRouteFormat;
+    procedure JoinSpamRouteFormat;
     procedure SettingsBackRouteFormat;
     procedure MessageUrlForPublicChat;
     procedure MessageUrlForPrivateChat;
@@ -161,6 +163,44 @@ begin
   aParts:=SplitRoute(RouteCmdGroupSettings(-1001149179557, False));
   try
     CheckEquals('0', aParts[2], 'off token');
+  finally
+    aParts.Free;
+  end;
+end;
+
+procedure TTestTelegramRoutes.GroupSettingsJoinRouteFormat;
+var
+  aParts: TStringList;
+begin
+  aParts:=SplitRoute(RouteCmdGroupSettingsJoin(-1001149179557, True));
+  try
+    CheckEquals(4, aParts.Count, 'join toggle route must have 4 tokens');
+    CheckEquals('gset', aParts[0], 'route prefix');
+    CheckEquals('-1001149179557', aParts[1], 'chat id token');
+    CheckEquals('1', aParts[2], 'on token (Ord form, not FPC BoolToStr)');
+    CheckEquals('jn', aParts[3], 'new-members flag selector');
+  finally
+    aParts.Free;
+  end;
+  aParts:=SplitRoute(RouteCmdGroupSettingsJoin(-1001149179557, False));
+  try
+    CheckEquals('0', aParts[2], 'off token');
+    CheckEquals('jn', aParts[3], 'new-members flag selector (off)');
+  finally
+    aParts.Free;
+  end;
+end;
+
+procedure TTestTelegramRoutes.JoinSpamRouteFormat;
+var
+  aParts: TStringList;
+begin
+  aParts:=SplitRoute(RouteCmdJoinSpam(-1001149179557, 8863364797));
+  try
+    CheckEquals(3, aParts.Count, 'join spam route must have 3 tokens');
+    CheckEquals('jspam', aParts[0], 'route prefix');
+    CheckEquals('-1001149179557', aParts[1], 'chat id token');
+    CheckEquals('8863364797', aParts[2], 'joined user id token');
   finally
     aParts.Free;
   end;

@@ -21,6 +21,7 @@ type
       aInspectedMessage: Integer);
     procedure AdminReactionVerdict(const aIsSpamStr: String; aInspectedChat, aInspectedUser: Int64);
     procedure BtClbckGroupSettings({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
+    procedure BtClbckJoinSpam({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckMessage({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckSettings({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckSettingsBack({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
@@ -114,6 +115,8 @@ resourcestring
   _sGrpSttngs=          '⚙️ Group settings: %s';
   _sNtfBtnOn=           'Notifications: on';
   _sNtfBtnOff=          'Notifications: off';
+  _sJnBtnOn=            'New members: on';
+  _sJnBtnOff=           'New members: off';
   _sBtnBack=            '◀️ Back';
 
 const
@@ -132,6 +135,7 @@ const
   _emjNtfOn = '🔔';
   _emjNtfOff= '🔕';
   _emjGrpSttngs='⚙️';
+  _emjNwMmbr= '🆕';
 
 { TAdminHelper }
 
@@ -246,14 +250,18 @@ var
   aMsg: String;
 begin
   { gset <chat> opens the per-group screen; gset <chat> <1|0> toggles the
-    notification flag and keeps the user on that screen }
+    notification flag; gset <chat> <1|0> jn toggles the new-members flag;
+    either toggle keeps the user on that screen }
   if not TryStrToInt64(ExtractDelimited(2, ACallback.Data, [' ']), aChat) then
     Exit;
   if not ORM.IsModerator(aChat, ACallback.From.ID) then
     Exit;
   aFlag:=ExtractDelimited(3, ACallback.Data, [' ']);
   if (aFlag='0') or (aFlag='1') then
-    ORM.SetUserNotify(aChat, ACallback.From.ID, aFlag='1');
+    if ExtractDelimited(4, ACallback.Data, [' '])=_dtJn then
+      ORM.SetUserJoinNotify(aChat, ACallback.From.ID, aFlag='1')
+    else
+      ORM.SetUserNotify(aChat, ACallback.From.ID, aFlag='1');
   if Assigned(ACallback.Message) then
   begin
     aMsg:=EmptyStr;
@@ -283,6 +291,31 @@ begin
   finally
     aMarkup.Free;
   end;
+  Bot.UpdateProcessed:=True;
+end;
+
+procedure TAdminHelper.BtClbckJoinSpam(ASender: TObject; ACallback: TCallbackQueryObj);
+var
+  aChat, aUserID: Int64;
+  aName: String;
+begin
+  { jspam <chat> <user>: the Spam button of the new-member notification }
+  if not TryStrToInt64(ExtractDelimited(2, ACallback.Data, [' ']), aChat) then
+    Exit;
+  if not TryStrToInt64(ExtractDelimited(3, ACallback.Data, [' ']), aUserID) then
+    Exit;
+  if not ORM.IsModerator(aChat, ACallback.From.ID) then
+    Exit;
+  aName:=ORM.UserByID(aUserID).Name;
+  if aName.IsEmpty then
+    aName:='#'+aUserID.ToString;
+  Bot.banChatMember(aChat, aUserID);
+  { The global spammer status turns every further join into an instant ban }
+  ORM.SaveUserSpamStatus(aUserID, aName);
+  Bot.Logger.Info(Format('Join spam verdict: chat #%d, member #%d banned by #%d',
+    [aChat, aUserID, ACallback.From.ID]));
+  { The verdict replaces the keyboard, so the other moderators see it done }
+  ChangeKeyboardAfterCheckedOut(True, aUserID, aName);
   Bot.UpdateProcessed:=True;
 end;
 
@@ -366,12 +399,14 @@ var
   aKB: TInlineKeyboard;
   aRow: TInlineKeyboardButtons;
   aName, aURL: String;
+  aJoinNotifyOn: Boolean;
   aNotifyOn: Boolean;
 begin
   Result:=TReplyMarkup.Create;
   GroupButtonData(aChat, aName, aURL);
   aMsg+=Format(_sGrpSttngs, [aName]);
-  { The toggle shows the effective state like the list flag does }
+  { The toggles show the effective state like the list flags do }
+  aJoinNotifyOn:=False;
   aNotifyOn:=False;
   aChats:=TopfChatMembers.TEntities.Create;
   try
@@ -379,6 +414,7 @@ begin
     for aChatMember in aChats do
       if aChatMember.Chat=aChat then
       begin
+        aJoinNotifyOn:=aChatMember.JoinNotify;
         aNotifyOn:=aChatMember.NotifyOn and aChatMember.NotifyOk;
         Break;
       end;
@@ -391,6 +427,13 @@ begin
     aRow.AddButton(_emjNtfOn+' '+_sNtfBtnOn, RouteCmdGroupSettings(aChat, False))
   else
     aRow.AddButton(_emjNtfOff+' '+_sNtfBtnOff, RouteCmdGroupSettings(aChat, True));
+  { The new-members opt-in is shown raw: unlike the notifications flag it has
+    no deliverability state of its own }
+  aRow:=aKB.Add;
+  if aJoinNotifyOn then
+    aRow.AddButton(_emjNwMmbr+' '+_sJnBtnOn, RouteCmdGroupSettingsJoin(aChat, False))
+  else
+    aRow.AddButton(_emjNwMmbr+' '+_sJnBtnOff, RouteCmdGroupSettingsJoin(aChat, True));
   aRow:=aKB.Add;
   aRow.AddButton(_sBtnBack, RouteCmdSettingsBack);
   aRow.AddButtonUrl(aName, aURL);
@@ -469,6 +512,10 @@ begin
   ORM.User.Name:=CaptionFromUser(Current.InspectedUser);
   ORM.SaveUserAppearance(aIsNew);
   ORM.SaveMembershipAppearance(aChatMemberUpdated.Chat.ID, aUserID);
+  { The global spammers were already reported by the preventive-ban branch
+    above; a clean member is announced only to the moderators who opted in }
+  Current.InspectedChat:=aChatMemberUpdated.Chat;
+  Current.NotifyNewMember;
 end;
 
 procedure TAdminHelper.BtRcvMessage(ASender: TObject; AMessage: TTelegramMessageObj);
@@ -848,6 +895,7 @@ begin
   Bot.CallbackHandlers[_dSttngs]:=@BtClbckSettings;
   Bot.CallbackHandlers[_dGrpSet]:=@BtClbckGroupSettings;
   Bot.CallbackHandlers[_dSetBack]:=@BtClbckSettingsBack;
+  Bot.CallbackHandlers[_dJnSpm]:=@BtClbckJoinSpam;
   Bot.CommandHandlers['/update']:=@BtCmndUpdate;
   Bot.CommandHandlers['/settings']:=@BtCmndSettings;
   Bot.CommandHandlers['/savefilter']:=@BtCmndSaveFilters;
