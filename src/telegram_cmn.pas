@@ -80,6 +80,12 @@ function RouteCmdReaction(aChat, aUser: Int64; IsSpam: Boolean): String;
 function RouteCmdSpamLastChecking(aChat: Int64; aMsg: Integer; IsConfirmation: Boolean): String;
 { The /settings flag: the last token is the desired NotifyOn state, 1 or 0 }
 function RouteCmdNotify(aChat: Int64; aOn: Boolean): String;
+{ Opens the per-group settings screen of the /settings message }
+function RouteCmdGroupSettings(aChat: Int64): String; overload;
+{ The flag toggle on the per-group screen: returns to that screen redrawn }
+function RouteCmdGroupSettings(aChat: Int64; aOn: Boolean): String; overload;
+{ Returns from the per-group screen to the general settings list }
+function RouteCmdSettingsBack: String;
 function RouteMsgUsrPrvcy: String;
 function RouteMsgCmplnntIsBt(): String;
 function RouteMsgPrbblySpm(aSpamProbability, aHamProbability: Double; aIsEmojiMarker: Boolean = False): String;
@@ -101,6 +107,8 @@ const
   _dtPrbblySpm=  'PrbblySpm';
   _dSpm =        'spam';
   _dSttngs =     'set'; { callback route of the /settings notification flag }
+  _dGrpSet =     'gset'; { callback route of the per-group settings screen }
+  _dSetBack =    'setb'; { callback route back to the settings list }
   _dRctn =       'reaction';
   _dtR=          'r';  // rollback ban action
   _dtRC=         'rc'; // confirmation of rollback ban action
@@ -185,6 +193,21 @@ end;
 function RouteCmdNotify(aChat: Int64; aOn: Boolean): String;
 begin
   Result:=_dSttngs+' '+aChat.ToString+' '+Ord(aOn).ToString;
+end;
+
+function RouteCmdGroupSettings(aChat: Int64): String;
+begin
+  Result:=_dGrpSet+' '+aChat.ToString;
+end;
+
+function RouteCmdGroupSettings(aChat: Int64; aOn: Boolean): String;
+begin
+  Result:=_dGrpSet+' '+aChat.ToString+' '+Ord(aOn).ToString;
+end;
+
+function RouteCmdSettingsBack: String;
+begin
+  Result:=_dSetBack;
 end;
 
 function RouteMsgUsrPrvcy: String;

@@ -20,8 +20,10 @@ type
     procedure AdminSpamVerdict(const aIsSpamStr, aCallbackID: String; aInspectedChat, aExecutor: Int64;
       aInspectedMessage: Integer);
     procedure AdminReactionVerdict(const aIsSpamStr: String; aInspectedChat, aInspectedUser: Int64);
+    procedure BtClbckGroupSettings({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckMessage({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckSettings({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
+    procedure BtClbckSettingsBack({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckSpam({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtCmndSaveFilters({%H-}aSender: TObject; const {%H-}ACommand: String; {%H-}aMessage: TTelegramMessageObj);
     procedure BtCmndSettings({%H-}aSender: TObject; const {%H-}ACommand: String; aMessage: TTelegramMessageObj);
@@ -35,9 +37,19 @@ type
     procedure ComfirmationErroneousBan(aInspectedChat: Int64; aInspectedMessage: Integer);
     function GetBotORM: TBotORM;
     function GetCurrent: TCurrentEvent;
+    { Resolves the group title and the t.me link of a moderated chat, with
+      the ID-only fallback for chats the bot is no longer a member of }
+    procedure GroupButtonData(aChat: Int64; out aName, aURL: String);
+    { The inline keyboard of the per-group settings screen: the notification
+      toggle, the back entry and the jump link; appends the screen text
+      (the header with the group title) to aMsg }
+    function GroupSettingsMarkup(aUser, aChat: Int64; var aMsg: String): TReplyMarkup;
+    { The rating, the status and the rank hint: the part of the /settings
+      screen above the group list }
+    function SettingsHeadline(aUser: Int64): String;
     { The inline keyboard of /settings: one row per moderated chat with the
-      jump link and the notification flag; appends the section text (header,
-      legend or the no-groups note) to aMsg }
+      jump link, the notification flag and the per-group settings entry;
+      appends the section text (header, legend or the no-groups note) to aMsg }
     function NotifySettingsMarkup(aUser: Int64; var aMsg: String): TReplyMarkup;
     procedure SendComplaint;
     { Registers the command menu (setMyCommands) in English and Russian;
@@ -99,6 +111,10 @@ resourcestring
   _sNtfLgnd=            '🔔 — on, 🔕 — off; tap the flag to toggle. '+
     'The bot also turns the notifications off itself when it cannot deliver a message to you';
   _sNoGrps=             'You are not receiving moderation notifications in any group yet';
+  _sGrpSttngs=          '⚙️ Group settings: %s';
+  _sNtfBtnOn=           'Notifications: on';
+  _sNtfBtnOff=          'Notifications: off';
+  _sBtnBack=            '◀️ Back';
 
 const
   { setMyCommands descriptions: plain literals because the resourcestring
@@ -115,6 +131,7 @@ const
 
   _emjNtfOn = '🔔';
   _emjNtfOff= '🔕';
+  _emjGrpSttngs='⚙️';
 
 { TAdminHelper }
 
@@ -172,8 +189,7 @@ end;
 
 procedure TAdminHelper.BtCmndSettings(aSender: TObject; const ACommand: String; aMessage: TTelegramMessageObj);
 var
-  aHint, aMsg: String;
-  aRate: Integer;
+  aMsg: String;
   aMarkup: TReplyMarkup;
 begin
   { Keep groups silent as /spam and /update do: remove the command,
@@ -184,12 +200,7 @@ begin
     { The member demonstrably receives our messages: stale "undeliverable"
       marks from earlier failed notifications are cleared }
     ORM.ResetNotifyErrors(aMessage.From.ID);
-  aRate:=ORM.UserByID(aMessage.From.ID).Rate;
-  aMsg:=Format(_sYrRtng, [aRate])+LineEnding+
-    Format(_sYrRghts, [DefenderStatusText(DefenderStatusOf(aRate, Conf.PatrolRate, Conf.GuardRate))]);
-  aHint:=NextRankHint(aRate, Conf.PatrolRate, Conf.GuardRate);
-  if not aHint.IsEmpty then
-    aMsg+=LineEnding+aHint;
+  aMsg:=SettingsHeadline(aMessage.From.ID);
   aMarkup:=NotifySettingsMarkup(aMessage.From.ID, aMsg);
   try
     Bot.sendMessage(aMessage.From.ID, aMsg, pmDefault, False, aMarkup);
@@ -227,42 +238,62 @@ begin
   Bot.UpdateProcessed:=True;
 end;
 
+procedure TAdminHelper.BtClbckGroupSettings(ASender: TObject; ACallback: TCallbackQueryObj);
+var
+  aChat: Int64;
+  aFlag: String;
+  aMarkup: TReplyMarkup;
+  aMsg: String;
+begin
+  { gset <chat> opens the per-group screen; gset <chat> <1|0> toggles the
+    notification flag and keeps the user on that screen }
+  if not TryStrToInt64(ExtractDelimited(2, ACallback.Data, [' ']), aChat) then
+    Exit;
+  if not ORM.IsModerator(aChat, ACallback.From.ID) then
+    Exit;
+  aFlag:=ExtractDelimited(3, ACallback.Data, [' ']);
+  if (aFlag='0') or (aFlag='1') then
+    ORM.SetUserNotify(aChat, ACallback.From.ID, aFlag='1');
+  if Assigned(ACallback.Message) then
+  begin
+    aMsg:=EmptyStr;
+    aMarkup:=GroupSettingsMarkup(ACallback.From.ID, aChat, aMsg);
+    try
+      Bot.editMessageText(aMsg, ACallback.Message.ChatId, ACallback.Message.MessageId,
+        pmDefault, False, EmptyStr, aMarkup);
+    finally
+      aMarkup.Free;
+    end;
+  end;
+  Bot.UpdateProcessed:=True;
+end;
+
+procedure TAdminHelper.BtClbckSettingsBack(ASender: TObject; ACallback: TCallbackQueryObj);
+var
+  aMarkup: TReplyMarkup;
+  aMsg: String;
+begin
+  if not Assigned(ACallback.Message) then
+    Exit;
+  aMsg:=SettingsHeadline(ACallback.From.ID);
+  aMarkup:=NotifySettingsMarkup(ACallback.From.ID, aMsg);
+  try
+    Bot.editMessageText(aMsg, ACallback.Message.ChatId, ACallback.Message.MessageId,
+      pmDefault, False, EmptyStr, aMarkup);
+  finally
+    aMarkup.Free;
+  end;
+  Bot.UpdateProcessed:=True;
+end;
+
 function TAdminHelper.NotifySettingsMarkup(aUser: Int64; var aMsg: String): TReplyMarkup;
 var
   aChats: TopfChatMembers.TEntities;
   aChatMember: TChatMember;
-  aChatObj: TTelegramChatObj;
   aKB: TInlineKeyboard;
   aRow: TInlineKeyboardButtons;
   aName, aURL: String;
   aHasChats: Boolean;
-
-  { Falls back to what the chat ID alone can tell when the bot is no longer
-    in the chat and getChat fails: t.me/c/ links open for members anyway }
-  procedure GroupButtonData(aChat: Int64; out aName, aURL: String);
-  begin
-    aName:=EmptyStr;
-    aChatObj:=nil;
-    if Bot.getChat(aChat, aChatObj) then
-      try
-        aName:=aChatObj.Title;
-        if aName.IsEmpty then
-          aName:='@'+aChatObj.Username;
-        aURL:=BuildMsgUrl(aChatObj);
-      finally
-        aChatObj.Free;
-      end
-    else begin
-      aName:=aChat.ToString;
-      if StartsStr('-100', aName) then
-        aURL:='https://t.me/c/'+RightStr(aName, Length(aName)-4)
-      else
-        aURL:='https://t.me/';
-      aName:='#'+aName;
-    end;
-    if aName.IsEmpty then
-      aName:='#'+aChat.ToString;
-  end;
 
 begin
   Result:=TReplyMarkup.Create;
@@ -288,12 +319,94 @@ begin
           aRow.AddButton(_emjNtfOn, RouteCmdNotify(aChatMember.Chat, False))
         else
           aRow.AddButton(_emjNtfOff, RouteCmdNotify(aChatMember.Chat, True));
+        { The per-group screen starts as the same toggle with a back entry;
+          more settings for the single group land here }
+        aRow.AddButton(_emjGrpSttngs, RouteCmdGroupSettings(aChatMember.Chat));
       end;
     if not aHasChats then
       aMsg+=LineEnding+_sNoGrps;
   finally
     aChats.Free;
   end;
+end;
+
+{ Falls back to what the chat ID alone can tell when the bot is no longer
+  in the chat and getChat fails: t.me/c/ links open for members anyway }
+procedure TAdminHelper.GroupButtonData(aChat: Int64; out aName, aURL: String);
+var
+  aChatObj: TTelegramChatObj;
+begin
+  aName:=EmptyStr;
+  aChatObj:=nil;
+  if Bot.getChat(aChat, aChatObj) then
+    try
+      aName:=aChatObj.Title;
+      if aName.IsEmpty then
+        aName:='@'+aChatObj.Username;
+      aURL:=BuildMsgUrl(aChatObj);
+    finally
+      aChatObj.Free;
+    end
+  else begin
+    aName:=aChat.ToString;
+    if StartsStr('-100', aName) then
+      aURL:='https://t.me/c/'+RightStr(aName, Length(aName)-4)
+    else
+      aURL:='https://t.me/';
+    aName:='#'+aName;
+  end;
+  if aName.IsEmpty then
+    aName:='#'+aChat.ToString;
+end;
+
+function TAdminHelper.GroupSettingsMarkup(aUser, aChat: Int64; var aMsg: String): TReplyMarkup;
+var
+  aChats: TopfChatMembers.TEntities;
+  aChatMember: TChatMember;
+  aKB: TInlineKeyboard;
+  aRow: TInlineKeyboardButtons;
+  aName, aURL: String;
+  aNotifyOn: Boolean;
+begin
+  Result:=TReplyMarkup.Create;
+  GroupButtonData(aChat, aName, aURL);
+  aMsg+=Format(_sGrpSttngs, [aName]);
+  { The toggle shows the effective state like the list flag does }
+  aNotifyOn:=False;
+  aChats:=TopfChatMembers.TEntities.Create;
+  try
+    ORM.GetModeratedChats(aUser, aChats);
+    for aChatMember in aChats do
+      if aChatMember.Chat=aChat then
+      begin
+        aNotifyOn:=aChatMember.NotifyOn and aChatMember.NotifyOk;
+        Break;
+      end;
+  finally
+    aChats.Free;
+  end;
+  aKB:=Result.CreateInlineKeyBoard;
+  aRow:=aKB.Add;
+  if aNotifyOn then
+    aRow.AddButton(_emjNtfOn+' '+_sNtfBtnOn, RouteCmdGroupSettings(aChat, False))
+  else
+    aRow.AddButton(_emjNtfOff+' '+_sNtfBtnOff, RouteCmdGroupSettings(aChat, True));
+  aRow:=aKB.Add;
+  aRow.AddButton(_sBtnBack, RouteCmdSettingsBack);
+  aRow.AddButtonUrl(aName, aURL);
+end;
+
+function TAdminHelper.SettingsHeadline(aUser: Int64): String;
+var
+  aHint: String;
+  aRate: Integer;
+begin
+  aRate:=ORM.UserByID(aUser).Rate;
+  Result:=Format(_sYrRtng, [aRate])+LineEnding+
+    Format(_sYrRghts, [DefenderStatusText(DefenderStatusOf(aRate, Conf.PatrolRate, Conf.GuardRate))]);
+  aHint:=NextRankHint(aRate, Conf.PatrolRate, Conf.GuardRate);
+  if not aHint.IsEmpty then
+    Result+=LineEnding+aHint;
 end;
 
 procedure TAdminHelper.BtCmndSpam(aSender: TObject; const ACommand: String; aMessage: TTelegramMessageObj);
@@ -733,6 +846,8 @@ begin
   Bot.CallbackHandlers['m']:=@BtClbckMessage;
   Bot.CallbackHandlers[_dSpm]:=@BtClbckSpam;
   Bot.CallbackHandlers[_dSttngs]:=@BtClbckSettings;
+  Bot.CallbackHandlers[_dGrpSet]:=@BtClbckGroupSettings;
+  Bot.CallbackHandlers[_dSetBack]:=@BtClbckSettingsBack;
   Bot.CommandHandlers['/update']:=@BtCmndUpdate;
   Bot.CommandHandlers['/settings']:=@BtCmndSettings;
   Bot.CommandHandlers['/savefilter']:=@BtCmndSaveFilters;

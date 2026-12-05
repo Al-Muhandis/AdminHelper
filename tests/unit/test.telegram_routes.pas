@@ -18,6 +18,8 @@ type
     procedure ServiceRoutesFormat;
     procedure ProbablySpamRouteFormat;
     procedure NotifyRouteFormat;
+    procedure GroupSettingsRouteFormat;
+    procedure SettingsBackRouteFormat;
     procedure MessageUrlForPublicChat;
     procedure MessageUrlForPrivateChat;
     procedure MessageUrlForUnresolvableChat;
@@ -134,6 +136,39 @@ begin
   finally
     aParts.Free;
   end;
+end;
+
+procedure TTestTelegramRoutes.GroupSettingsRouteFormat;
+var
+  aParts: TStringList;
+begin
+  aParts:=SplitRoute(RouteCmdGroupSettings(-1001149179557));
+  try
+    CheckEquals(2, aParts.Count, 'group settings route must have 2 tokens');
+    CheckEquals('gset', aParts[0], 'route prefix');
+    CheckEquals('-1001149179557', aParts[1], 'chat id token');
+  finally
+    aParts.Free;
+  end;
+  aParts:=SplitRoute(RouteCmdGroupSettings(-1001149179557, True));
+  try
+    CheckEquals(3, aParts.Count, 'group settings toggle must have 3 tokens');
+    CheckEquals('gset', aParts[0], 'route prefix (toggle)');
+    CheckEquals('1', aParts[2], 'on token (Ord form, not FPC BoolToStr)');
+  finally
+    aParts.Free;
+  end;
+  aParts:=SplitRoute(RouteCmdGroupSettings(-1001149179557, False));
+  try
+    CheckEquals('0', aParts[2], 'off token');
+  finally
+    aParts.Free;
+  end;
+end;
+
+procedure TTestTelegramRoutes.SettingsBackRouteFormat;
+begin
+  CheckEquals('setb', RouteCmdSettingsBack);
 end;
 
 procedure TTestTelegramRoutes.MessageUrlForPublicChat;

@@ -21,6 +21,10 @@ msgctxt "actionadminhelper._sbnrlbck"
 msgid "The user's ban was rolled back: unbanning and rating returning "
 msgstr ""
 
+#: actionadminhelper._sbtnback
+msgid "◀️ Back"
+msgstr ""
+
 #: actionadminhelper._scmplnntisfldbybt
 msgctxt "actionadminhelper._scmplnntisfldbybt"
 msgid "The complaint is filed by the bot itself"
@@ -35,6 +39,11 @@ msgstr ""
 #, object-pascal-format
 msgctxt "actionadminhelper._sdbgspminf"
 msgid "Ln spam probability: %n, Ln ham probability: %n. Spam Factor: %n"
+msgstr ""
+
+#: actionadminhelper._sgrpsttngs
+#, object-pascal-format
+msgid "⚙️ Group settings: %s"
 msgstr ""
 
 #: actionadminhelper._shelptext
@@ -57,6 +66,14 @@ msgstr ""
 
 #: actionadminhelper._snogrps
 msgid "You are not receiving moderation notifications in any group yet"
+msgstr ""
+
+#: actionadminhelper._sntfbtnoff
+msgid "Notifications: off"
+msgstr ""
+
+#: actionadminhelper._sntfbtnon
+msgid "Notifications: on"
 msgstr ""
 
 #: actionadminhelper._sntflgnd
