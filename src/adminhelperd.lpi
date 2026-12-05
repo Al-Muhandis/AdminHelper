@@ -23,7 +23,7 @@
       <AutoIncrementBuild Value="True"/>
       <MinorVersionNr Value="1"/>
       <RevisionNr Value="4"/>
-      <BuildNr Value="19"/>
+      <BuildNr Value="20"/>
     </VersionInfo>
     <BuildModes Count="4" Active="Linux">
       <Item1 Name="Default" Default="True"/>
@@ -191,11 +191,11 @@
         <MinVersion Release="10" Valid="True"/>
       </Item8>
     </RequiredPackages>
-    <Units Count="10">
+    <Units Count="11">
       <Unit0>
         <Filename Value="adminhelperd.lpr"/>
         <IsPartOfProject Value="True"/>
-        <EditorIndex Value="8"/>
+        <EditorIndex Value="9"/>
         <CursorPos X="42" Y="8"/>
         <UsageCount Value="200"/>
         <Loaded Value="True"/>
@@ -203,7 +203,7 @@
       <Unit1>
         <Filename Value="adminhelper_orm.pas"/>
         <IsPartOfProject Value="True"/>
-        <EditorIndex Value="6"/>
+        <EditorIndex Value="7"/>
         <CursorPos X="14" Y="30"/>
         <UsageCount Value="241"/>
         <Loaded Value="True"/>
@@ -211,16 +211,15 @@
       <Unit2>
         <Filename Value="actionadminhelper.pas"/>
         <IsPartOfProject Value="True"/>
-        <IsVisibleTab Value="True"/>
-        <TopLine Value="238"/>
-        <CursorPos X="35" Y="248"/>
+        <TopLine Value="827"/>
+        <CursorPos X="57" Y="850"/>
         <UsageCount Value="257"/>
         <Loaded Value="True"/>
       </Unit2>
       <Unit3>
         <Filename Value="adminhelper_conf.pas"/>
         <IsPartOfProject Value="True"/>
-        <EditorIndex Value="7"/>
+        <EditorIndex Value="8"/>
         <TopLine Value="81"/>
         <CursorPos X="15" Y="100"/>
         <UsageCount Value="207"/>
@@ -229,7 +228,7 @@
       <Unit4>
         <Filename Value="brokers.pas"/>
         <IsPartOfProject Value="True"/>
-        <EditorIndex Value="9"/>
+        <EditorIndex Value="10"/>
         <CursorPos X="83" Y="8"/>
         <UsageCount Value="200"/>
         <Loaded Value="True"/>
@@ -237,7 +236,7 @@
       <Unit5>
         <Filename Value="spamfilter_implementer.pas"/>
         <IsPartOfProject Value="True"/>
-        <EditorIndex Value="4"/>
+        <EditorIndex Value="5"/>
         <TopLine Value="20"/>
         <CursorPos X="28" Y="42"/>
         <UsageCount Value="208"/>
@@ -246,7 +245,7 @@
       <Unit6>
         <Filename Value="spamfilter_worker.pas"/>
         <IsPartOfProject Value="True"/>
-        <EditorIndex Value="3"/>
+        <EditorIndex Value="4"/>
         <TopLine Value="118"/>
         <CursorPos X="3" Y="122"/>
         <UsageCount Value="213"/>
@@ -255,16 +254,16 @@
       <Unit7>
         <Filename Value="telegram_cmn.pas"/>
         <IsPartOfProject Value="True"/>
-        <EditorIndex Value="2"/>
+        <EditorIndex Value="3"/>
         <TopLine Value="10"/>
-        <CursorPos X="22" Y="13"/>
+        <CursorPos X="5" Y="211"/>
         <UsageCount Value="217"/>
         <Loaded Value="True"/>
       </Unit7>
       <Unit8>
         <Filename Value="Emoji\emojiutils.pas"/>
         <IsPartOfProject Value="True"/>
-        <EditorIndex Value="5"/>
+        <EditorIndex Value="6"/>
         <TopLine Value="28"/>
         <CursorPos X="10" Y="12"/>
         <UsageCount Value="256"/>
@@ -273,11 +272,20 @@
       <Unit9>
         <Filename Value="global.pas"/>
         <IsPartOfProject Value="True"/>
-        <EditorIndex Value="1"/>
+        <EditorIndex Value="2"/>
         <CursorPos X="15" Y="15"/>
         <UsageCount Value="200"/>
         <Loaded Value="True"/>
       </Unit9>
+      <Unit10>
+        <Filename Value="..\tests\unit\test.telegram_routes.pas"/>
+        <IsVisibleTab Value="True"/>
+        <EditorIndex Value="1"/>
+        <TopLine Value="149"/>
+        <CursorPos X="5" Y="172"/>
+        <UsageCount Value="10"/>
+        <Loaded Value="True"/>
+      </Unit10>
     </Units>
     <OtherDefines Count="2">
       <Define0 Value="UseCThreads"/>
