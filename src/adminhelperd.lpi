@@ -23,7 +23,7 @@
       <AutoIncrementBuild Value="True"/>
       <MinorVersionNr Value="1"/>
       <RevisionNr Value="4"/>
-      <BuildNr Value="21"/>
+      <BuildNr Value="22"/>
     </VersionInfo>
     <BuildModes Count="4" Active="Linux">
       <Item1 Name="Default" Default="True"/>
@@ -204,15 +204,16 @@
         <Filename Value="adminhelper_orm.pas"/>
         <IsPartOfProject Value="True"/>
         <EditorIndex Value="7"/>
-        <CursorPos X="14" Y="30"/>
+        <CursorPos X="5" Y="708"/>
         <UsageCount Value="241"/>
         <Loaded Value="True"/>
       </Unit1>
       <Unit2>
         <Filename Value="actionadminhelper.pas"/>
         <IsPartOfProject Value="True"/>
-        <TopLine Value="827"/>
-        <CursorPos X="57" Y="850"/>
+        <IsVisibleTab Value="True"/>
+        <TopLine Value="864"/>
+        <CursorPos X="55" Y="874"/>
         <UsageCount Value="257"/>
         <Loaded Value="True"/>
       </Unit2>
@@ -256,7 +257,7 @@
         <IsPartOfProject Value="True"/>
         <EditorIndex Value="3"/>
         <TopLine Value="10"/>
-        <CursorPos X="5" Y="211"/>
+        <CursorPos X="32" Y="158"/>
         <UsageCount Value="217"/>
         <Loaded Value="True"/>
       </Unit7>
@@ -279,7 +280,6 @@
       </Unit9>
       <Unit10>
         <Filename Value="..\tests\unit\test.telegram_routes.pas"/>
-        <IsVisibleTab Value="True"/>
         <EditorIndex Value="1"/>
         <TopLine Value="149"/>
         <CursorPos X="5" Y="172"/>
@@ -291,7 +291,16 @@
       <Define0 Value="UseCThreads"/>
       <Define1 Value="SynapseHTTP"/>
     </OtherDefines>
-    <JumpHistory HistoryIndex="-1"/>
+    <JumpHistory Count="2" HistoryIndex="1">
+      <Position1>
+        <Filename Value="actionadminhelper.pas"/>
+        <Caret Line="818" Column="7" TopLine="795"/>
+      </Position1>
+      <Position2>
+        <Filename Value="actionadminhelper.pas"/>
+        <Caret Line="858" Column="13" TopLine="842"/>
+      </Position2>
+    </JumpHistory>
   </ProjectOptions>
   <CompilerOptions>
     <Version Value="11"/>
