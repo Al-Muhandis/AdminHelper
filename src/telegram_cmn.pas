@@ -93,6 +93,13 @@ function RouteCmdGroupSettings(aChat: Int64; aOn: Boolean): String; overload;
 function RouteCmdGroupSettingsJoin(aChat: Int64; aOn: Boolean): String;
 { The Spam button of the new-member notification: bans the just-joined user }
 function RouteCmdJoinSpam(aChat, aUser: Int64): String;
+{ The Undo entry of a spam-reaction card: rolls the reaction author's ban
+  back; the trailing reaction marker routes the callback through the
+  reaction handlers; the confirmation form asks before acting }
+function RouteCmdReactionRollback(aChat, aUser: Int64; IsConfirmation: Boolean): String;
+{ The Undo entry of the new-member cards: rolls the join ban back; the
+  confirmation form asks before acting, the plain one performs the rollback }
+function RouteCmdJoinRollback(aChat, aUser: Int64; IsConfirmation: Boolean): String;
 { Returns from the per-group screen to the general settings list }
 function RouteCmdSettingsBack: String;
 function RouteMsgUsrPrvcy: String;
@@ -127,6 +134,9 @@ const
 resourcestring
   _sInspctdUsr='Inspected user';
   _sBndUsr=    'Banned user';
+  { Shared by the pre-verdict Undo entries and the after-verdict ones: any
+    keyboard a keyboard-rendering unit builds must reach it }
+  _sIsErnsBn=  'Is this erroneous ban?';
   _sLvlStndrd= 'Standard';
   _sLvlPatrol= 'Patrol';
   _sLvlGrd=    'Guard';
@@ -146,7 +156,6 @@ resourcestring
   _sIsThsRctnSpm='Is this reaction spam? Emojies: %s';
   _sInspctdMsg=  'Inspected message';
   _sCmplnnt=     'Complainant';
-  _sIsErnsBn=    'Is this erroneous ban?';
   _sMybItsSpm=   '"Probably it''s a spam". More info...';
   _sMybItsNtSpm= '"Probably it''s not a spam". More info...';
   _sInspctdMsgHsDlt=    'The message was successfully deleted and the spammer was banned';
@@ -226,6 +235,31 @@ end;
 function RouteCmdJoinSpam(aChat, aUser: Int64): String;
 begin
   Result:=_dJnSpm+' '+aChat.ToString+' '+aUser.ToString;
+end;
+
+{ The (chat,user) identity rides in the message slot: the reaction handlers
+  tell the reaction case by the trailing reaction marker, exactly like the
+  verdict routes do }
+function RouteCmdReactionRollback(aChat, aUser: Int64; IsConfirmation: Boolean): String;
+var
+  aSym: String;
+begin
+  if IsConfirmation then
+    aSym:=_dtRC
+  else
+    aSym:=_dtR;
+  Result:=_dSpm+' '+aChat.ToString+' '+aUser.ToString+' '+aSym+' '+'r';
+end;
+
+function RouteCmdJoinRollback(aChat, aUser: Int64; IsConfirmation: Boolean): String;
+var
+  aSym: String;
+begin
+  if IsConfirmation then
+    aSym:=_dtRC
+  else
+    aSym:=_dtR;
+  Result:=RouteCmdJoinSpam(aChat, aUser)+' '+aSym;
 end;
 
 function RouteCmdSettingsBack: String;
@@ -683,9 +717,21 @@ begin
         else
           aKB.Add.AddButton(aCmplnnt, RouteMsgCmplnntIsBt);
       end;
-      if not aIsPreventively then
+      { The Undo entry follows the identity the ban was keyed by: the
+        reaction verdicts are stored per (chat,user), not per message, and
+        the preventive join ban of a known spammer leaves no message row at
+        all - its rollback rides the jspam route }
+      if aIsReaction then
         aKB.Add.AddButton(_sIsErnsBn,
-          RouteCmdSpamLastChecking(InspectedChat.ID, InspectedMessageID, True))
+          RouteCmdReactionRollback(InspectedChat.ID, InspectedUser.ID, True))
+      else
+        if not aIsPreventively then
+          aKB.Add.AddButton(_sIsErnsBn,
+            RouteCmdSpamLastChecking(InspectedChat.ID, InspectedMessageID, True))
+        else
+          if InspectedMessageID=0 then
+            aKB.Add.AddButton(_sIsErnsBn,
+              RouteCmdJoinRollback(InspectedChat.ID, InspectedUser.ID, True))
     end
     else begin
       if aIsReaction then

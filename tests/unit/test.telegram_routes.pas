@@ -15,6 +15,9 @@ type
     procedure SpamRouteFormat;
     procedure ReactionRouteFormat;
     procedure RollbackRoutesUseDistinctSymbols;
+    procedure ReactionRollbackRouteFormat;
+    procedure JoinRollbackRouteFormat;
+    procedure RollbackRoutesStayDistinct;
     procedure ServiceRoutesFormat;
     procedure ProbablySpamRouteFormat;
     procedure NotifyRouteFormat;
@@ -85,6 +88,69 @@ begin
   finally
     aParts.Free;
   end;
+end;
+
+procedure TTestTelegramRoutes.ReactionRollbackRouteFormat;
+var
+  aParts: TStringList;
+begin
+  aParts:=SplitRoute(RouteCmdReactionRollback(-1001149179557, 8863364797, True));
+  try
+    CheckEquals(5, aParts.Count, 'reaction rollback route must have 5 tokens');
+    CheckEquals('spam', aParts[0], 'route prefix');
+    CheckEquals('-1001149179557', aParts[1], 'chat id token');
+    CheckEquals('8863364797', aParts[2], 'reaction author id token');
+    CheckEquals('rc', aParts[3], 'confirmation marker');
+    CheckEquals('r', aParts[4], 'reaction marker');
+  finally
+    aParts.Free;
+  end;
+  aParts:=SplitRoute(RouteCmdReactionRollback(-1001149179557, 8863364797, False));
+  try
+    CheckEquals('r', aParts[3], 'rollback marker');
+    CheckEquals('r', aParts[4], 'reaction marker (rollback)');
+  finally
+    aParts.Free;
+  end;
+end;
+
+procedure TTestTelegramRoutes.JoinRollbackRouteFormat;
+var
+  aParts: TStringList;
+begin
+  aParts:=SplitRoute(RouteCmdJoinRollback(-1001149179557, 8863364797, True));
+  try
+    CheckEquals(4, aParts.Count, 'join rollback route must have 4 tokens');
+    CheckEquals('jspam', aParts[0], 'route prefix');
+    CheckEquals('-1001149179557', aParts[1], 'chat id token');
+    CheckEquals('8863364797', aParts[2], 'joined user id token');
+    CheckEquals('rc', aParts[3], 'confirmation marker');
+  finally
+    aParts.Free;
+  end;
+  aParts:=SplitRoute(RouteCmdJoinRollback(-1001149179557, 8863364797, False));
+  try
+    CheckEquals('r', aParts[3], 'rollback marker');
+  finally
+    aParts.Free;
+  end;
+end;
+
+procedure TTestTelegramRoutes.RollbackRoutesStayDistinct;
+begin
+  { The reaction rollback must not degrade into the message rollback route:
+    the two look up different tables, (chat,user) versus (chat,message),
+    and the join ban has no stored row at all }
+  AssertTrue('reaction and message rollbacks must differ',
+    RouteCmdReactionRollback(-1001, 42, False)<>RouteCmdSpamLastChecking(-1001, 42, False));
+  AssertTrue('reaction and message confirmations must differ',
+    RouteCmdReactionRollback(-1001, 42, True)<>RouteCmdSpamLastChecking(-1001, 42, True));
+  AssertTrue('reaction rollback must carry the reaction marker',
+    RouteCmdReactionRollback(-1001, 42, False).EndsWith(' r'));
+  AssertTrue('join rollback must keep the jspam prefix',
+    RouteCmdJoinRollback(-1001, 42, False).StartsWith('jspam '));
+  AssertTrue('join ban and join rollback must differ',
+    RouteCmdJoinRollback(-1001, 42, False)<>RouteCmdJoinSpam(-1001, 42));
 end;
 
 procedure TTestTelegramRoutes.ServiceRoutesFormat;

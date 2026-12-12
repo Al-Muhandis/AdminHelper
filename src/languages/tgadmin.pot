@@ -21,6 +21,14 @@ msgstr ""
 msgid "Do you think the ban was wrong? If the ban is rolled back, the complainant's rating will be downgraded and the inspected user who sent this message will be unbanned."
 msgstr ""
 
+#: actionadminhelper._scnfrmtnrlbckjn
+msgid "Do you think the ban was wrong? If the ban is rolled back, the new member will be unbanned and no longer treated as a spammer."
+msgstr ""
+
+#: actionadminhelper._scnfrmtnrlbckrctn
+msgid "Do you think the ban was wrong? If the ban is rolled back, the author of the reaction will be unbanned and no longer treated as a spammer."
+msgstr ""
+
 #: actionadminhelper._sdbgspminf
 #, object-pascal-format
 msgid "Ln spam probability: %n, Ln ham probability: %n. Spam Factor: %n"
@@ -52,6 +60,10 @@ msgstr ""
 msgid "New members: on"
 msgstr ""
 
+#: actionadminhelper._sjnrlbck
+msgid "The new member's ban was rolled back: the user was unbanned and unmarked as a spammer"
+msgstr ""
+
 #: actionadminhelper._snogrps
 msgid "You are not receiving moderation notifications in any group yet"
 msgstr ""
@@ -66,6 +78,10 @@ msgstr ""
 
 #: actionadminhelper._sntflgnd
 msgid "🔔 — on, 🔕 — off; tap the flag to toggle. The bot also turns the notifications off itself when it cannot deliver a message to you"
+msgstr ""
+
+#: actionadminhelper._srctnrlbck
+msgid "The reaction author's ban was rolled back: the user was unbanned and unmarked as a spammer"
 msgstr ""
 
 #: actionadminhelper._sspmbsemj

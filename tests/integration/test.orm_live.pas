@@ -33,6 +33,7 @@ type
     procedure JoinNotifyRoundtrip;
     procedure MembershipNewbieDetection;
     procedure GetMessageReconnectsAfterKill;
+    procedure ReactionRollbackStateFlips;
   end;
 
 implementation
@@ -454,6 +455,34 @@ begin
     AssertTrue('killed connection must be transparently recovered',
       ORM.GetMessage(-100503, 2001));
     AssertTrue('row content must survive the reconnect', ORM.Message.IsSpam=_msSpam);
+  finally
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.ReactionRollbackStateFlips;
+var
+  ORM: TBotORM;
+  aFirst: Boolean;
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  try
+    { The reaction verdict stores the row the rollback is keyed by }
+    ORM.GetNSaveReaction('Reaction Bot', 778, -100500, 42, 3001, aFirst, _msSpam);
+    AssertTrue('first reaction must be reported as first', aFirst);
+    { The rollback flips the verdict and keeps the audit fields: who
+      executed the original action must survive the undo }
+    ORM.ModifyReaction(False);
+    AssertTrue('the rolled back reaction must be found', ORM.GetReaction(-100500, 778));
+    AssertTrue('verdict must flip to not spam', ORM.Reaction.IsSpam=_msNotSpam);
+    AssertTrue('executor must survive the rollback', ORM.Reaction.Executor=42);
+    AssertTrue('username must survive the rollback', ORM.Reaction.UserName='Reaction Bot');
+    AssertTrue('user must survive the rollback', ORM.Reaction.User=778);
+    { A second rollback tap must be detectable: the handlers answer
+      "already rolled back" exactly on this state }
+    AssertTrue('a repeated rollback must be recognizable',
+      ORM.Reaction.IsSpam=_msNotSpam);
   finally
     ORM.Free;
   end;

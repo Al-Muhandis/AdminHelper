@@ -211,6 +211,10 @@ type
     procedure AddMessage(const aInspectedUserName: String; aInspectedUser, aInspectedChat, aExecutor: Int64;
       aInspectedMessage: Integer; aSpamStatus: Integer; aIsReaction: Boolean = False);
     procedure ModifyMessage(aIsSpam: Boolean; aExecutor: Int64);
+    { Flips the loaded reaction row's verdict, keeping the executor: the
+      rollback of a reaction ban must preserve who executed the original
+      action, exactly like ModifyMessage does on a rollback }
+    procedure ModifyReaction(aIsSpam: Boolean);
     function GetUserByID(aUserID: Int64): Boolean;
     function IsModerator(aChat, aUser: Int64): Boolean;
     function ModifyMessageIfNotChecked(aIsSpam: Boolean; aExecutor: Int64 = 0): Boolean;
@@ -691,6 +695,16 @@ begin
   Message.Executor:=aExecutor;
   opMessages.Modify(False);
   opMessages.Apply;
+end;
+
+procedure TBotORM.ModifyReaction(aIsSpam: Boolean);
+begin
+  if aIsSpam then
+    Reaction.IsSpam:=_msSpam
+  else
+    Reaction.IsSpam:=_msNotSpam;
+  opReactions.Modify(False);
+  opReactions.Apply;
 end;
 
 constructor TBotORM.Create(aDBConf: TDBConf);

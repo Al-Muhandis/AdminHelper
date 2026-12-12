@@ -34,8 +34,13 @@ type
     procedure BtRcvMessage({%H-}ASender: TObject; AMessage: TTelegramMessageObj);
     procedure BtRcvReaction({%H-}aSender: TObject; aMessageReaction: TTelegramMessageReactionUpdated);
     procedure ChangeKeyboardAfterCheckedOut(aIsSpam: Boolean; aInspectedUser: Int64; const aInspectedUserName: String;
-      aIsUserPrivacy: Boolean = False);
+      aIsUserPrivacy: Boolean = False; const aUndoRoute: String = '');
     procedure ComfirmationErroneousBan(aInspectedChat: Int64; aInspectedMessage: Integer);
+    { The Undo confirmation dialog: the text explains what the rollback
+      undoes, the Yes button carries the route of the matching rollback }
+    procedure AskRollbackConfirmation(const aText, aYesRoute: String);
+    procedure ComfirmationRollbackReaction(aInspectedChat, aInspectedUser: Int64);
+    procedure ComfirmationRollbackJoin(aInspectedChat, aInspectedUser: Int64);
     function GetBotORM: TBotORM;
     function GetCurrent: TCurrentEvent;
     { Resolves the group title and the t.me link of a moderated chat, with
@@ -60,7 +65,18 @@ type
     function SetBotCommands: Boolean;
     procedure RollbackErroneousBan(aInspectedChat, aInspectedUser, aExecutor: Int64; aInspectedMessage: Integer;
       const aInspectedUserName: String);
+    { The reaction ban is keyed by (chat,user) in the reactions table and
+      touches no ratings, so its rollback is a lighter sibling of the
+      message one }
+    procedure RollbackErroneousReaction(aInspectedChat, aInspectedUser: Int64; const aInspectedUserName: String);
+    { The join ban leaves no message row: its rollback only unbans and
+      removes the spammer mark the button press had set }
+    procedure RollbackErroneousJoin(aInspectedChat, aInspectedUser: Int64);
     procedure TryRollbackErroneousBan(aInspectedChat: Int64; aInspectedMessage: Integer; const aCallbackID: String;
+      aCallbackMessageID: Integer);
+    procedure TryRollbackErroneousReaction(aInspectedChat, aInspectedUser: Int64; const aCallbackID: String;
+      aCallbackMessageID: Integer);
+    procedure TryRollbackErroneousJoin(aInspectedChat, aInspectedUser: Int64; const aCallbackID: String;
       aCallbackMessageID: Integer);
     procedure UpdateModeratorsForChat(aChat, aFrom: Int64);
   protected
@@ -98,6 +114,8 @@ resourcestring
   _sInspctdMsgWsChckdOt='The message has already been verified';
   _sBnRlbck=            'The user''s ban was rolled back: unbanning and rating returning ';
   _sBnAlrdyRlbck=       'This ban action has already been rolled back';
+  _sRctnRlbck=          'The reaction author''s ban was rolled back: the user was unbanned and unmarked as a spammer';
+  _sJnRlbck=            'The new member''s ban was rolled back: the user was unbanned and unmarked as a spammer';
   _sStartText=          'Start Text for TAdminHelper';
   _sHelpText=           'Help Text for TAdminHelper';
   _sYrRtng=             'Your rating is %d';
@@ -105,6 +123,12 @@ resourcestring
   _sCnfrmtnRlbckBn=     'Do you think the ban was wrong? '+
     'If the ban is rolled back, the complainant''s rating will be downgraded and '+
     'the inspected user who sent this message will be unbanned.';
+  _sCnfrmtnRlbckRctn=   'Do you think the ban was wrong? '+
+    'If the ban is rolled back, the author of the reaction will be unbanned '+
+    'and no longer treated as a spammer.';
+  _sCnfrmtnRlbckJn=     'Do you think the ban was wrong? '+
+    'If the ban is rolled back, the new member will be unbanned '+
+    'and no longer treated as a spammer.';
   _sCmplnntIsFldByBt=   'The complaint is filed by the bot itself';
   _sDbgSpmInf=          'Ln spam probability: %n, Ln ham probability: %n. Spam Factor: %n'; 
   _sSpmBsEmj=           'It is identified as a spam based on emojies in the message';
@@ -180,8 +204,14 @@ begin
     Exit;
   aPar:=NPar(4);
   case aPar of
-    _dtRC: ComfirmationErroneousBan(aInspectedChat, aPar3);
-    _dtR:  TryRollbackErroneousBan(aInspectedChat, aPar3, ACallback.ID, ACallback.Message.MessageId);
+    _dtRC: if aIsReaction then
+             ComfirmationRollbackReaction(aInspectedChat, aPar3)
+           else
+             ComfirmationErroneousBan(aInspectedChat, aPar3);
+    _dtR:  if aIsReaction then
+             TryRollbackErroneousReaction(aInspectedChat, aPar3, ACallback.ID, ACallback.Message.MessageId)
+           else
+             TryRollbackErroneousBan(aInspectedChat, aPar3, ACallback.ID, ACallback.Message.MessageId);
   else
     AdminVerdict;
   end;
@@ -302,23 +332,35 @@ var
   aChat, aUserID: Int64;
   aName: String;
 begin
-  { jspam <chat> <user>: the Spam button of the new-member notification }
+  { jspam <chat> <user> bans the just-joined member; jspam <chat> <user> rc
+    asks the rollback confirmation first; jspam <chat> <user> r performs the
+    rollback: unbanning and removing the spammer mark the press had set }
   if not TryStrToInt64(ExtractDelimited(2, ACallback.Data, [' ']), aChat) then
     Exit;
   if not TryStrToInt64(ExtractDelimited(3, ACallback.Data, [' ']), aUserID) then
     Exit;
   if not ORM.IsModerator(aChat, ACallback.From.ID) then
     Exit;
-  aName:=ORM.UserByID(aUserID).Name;
-  if aName.IsEmpty then
-    aName:='#'+aUserID.ToString;
-  Bot.banChatMember(aChat, aUserID);
-  { The global spammer status turns every further join into an instant ban }
-  ORM.SaveUserSpamStatus(aUserID, aName);
-  Bot.Logger.Info(Format('Join spam verdict: chat #%d, member #%d banned by #%d',
-    [aChat, aUserID, ACallback.From.ID]));
-  { The verdict replaces the keyboard, so the other moderators see it done }
-  ChangeKeyboardAfterCheckedOut(True, aUserID, aName);
+  case ExtractDelimited(4, ACallback.Data, [' ']) of
+    _dtRC: ComfirmationRollbackJoin(aChat, aUserID);
+    _dtR:  TryRollbackErroneousJoin(aChat, aUserID, ACallback.ID, ACallback.Message.MessageId);
+  else
+    begin
+      aName:=ORM.UserByID(aUserID).Name;
+      if aName.IsEmpty then
+        aName:='#'+aUserID.ToString;
+      Bot.banChatMember(aChat, aUserID);
+      { The global spammer status turns every further join into an instant ban }
+      ORM.SaveUserSpamStatus(aUserID, aName);
+      Bot.Logger.Info(Format('Join spam verdict: chat #%d, member #%d banned by #%d',
+        [aChat, aUserID, ACallback.From.ID]));
+      { The verdict replaces the keyboard, so the other moderators see it done;
+        the undo entry lets any moderator - including the one who just banned -
+        roll the action back without touching the database }
+      ChangeKeyboardAfterCheckedOut(True, aUserID, aName, False,
+        RouteCmdJoinRollback(aChat, aUserID, True));
+    end;
+  end;
   Bot.UpdateProcessed:=True;
 end;
 
@@ -640,11 +682,40 @@ begin
   ORM.SaveUserSpamStatus(aInspectedUser, aInspectedUserName, False);
 end;
 
+procedure TAdminHelper.RollbackErroneousReaction(aInspectedChat, aInspectedUser: Int64;
+  const aInspectedUserName: String);
+begin
+  { The reaction verdict touches no ratings, so only the ban state is undone:
+    the verdict row is flipped, the user is unbanned and no longer marked as
+    a global spammer }
+  ORM.ModifyReaction(False);
+  Bot.unbanChatMember(aInspectedChat, aInspectedUser, True);
+  Bot.sendMessage(Bot.CurrentUser.ID, _sRctnRlbck);
+  ORM.SaveUserSpamStatus(aInspectedUser, aInspectedUserName, False);
+end;
+
+procedure TAdminHelper.RollbackErroneousJoin(aInspectedChat, aInspectedUser: Int64);
+var
+  aName: String;
+begin
+  aName:=ORM.UserByID(aInspectedUser).Name;
+  if aName.IsEmpty then
+    aName:='#'+aInspectedUser.ToString;
+  Bot.unbanChatMember(aInspectedChat, aInspectedUser, True);
+  Bot.sendMessage(Bot.CurrentUser.ID, _sJnRlbck);
+  ORM.SaveUserSpamStatus(aInspectedUser, aName, False);
+end;
+
 procedure TAdminHelper.TryRollbackErroneousBan(aInspectedChat: Int64; aInspectedMessage: Integer;
   const aCallbackID: String; aCallbackMessageID: Integer);
 begin
   if not ORM.GetMessage(aInspectedChat, aInspectedMessage) then
-    Exit; { #todo : Why no message? }
+  begin
+    { A stale card can only mean the action is long undone or never stored:
+      tell the moderator instead of dropping the tap silently }
+    Bot.answerCallbackQuery(aCallbackID, _sBnAlrdyRlbck, False, EmptyStr, 1000);
+    Exit;
+  end;
   if ORM.Message.IsSpam=_msNotSpam then
   begin
     Bot.answerCallbackQuery(aCallbackID, _sBnAlrdyRlbck, False, EmptyStr, 1000);
@@ -654,24 +725,70 @@ begin
   RollbackErroneousBan(aInspectedChat, ORM.Message.User, ORM.Message.Executor, aInspectedMessage, ORM.Message.UserName);
 end;
 
+procedure TAdminHelper.TryRollbackErroneousReaction(aInspectedChat, aInspectedUser: Int64;
+  const aCallbackID: String; aCallbackMessageID: Integer);
+begin
+  if not ORM.GetReaction(aInspectedChat, aInspectedUser) then
+  begin
+    { A stale card: the reaction row it was keyed by is gone }
+    Bot.answerCallbackQuery(aCallbackID, _sBnAlrdyRlbck, False, EmptyStr, 1000);
+    Exit;
+  end;
+  if ORM.Reaction.IsSpam=_msNotSpam then
+  begin
+    Bot.answerCallbackQuery(aCallbackID, _sBnAlrdyRlbck, False, EmptyStr, 1000);
+    Exit;
+  end;
+  Bot.deleteMessage(aCallbackMessageID);
+  RollbackErroneousReaction(aInspectedChat, aInspectedUser, ORM.Reaction.UserName);
+end;
+
+procedure TAdminHelper.TryRollbackErroneousJoin(aInspectedChat, aInspectedUser: Int64;
+  const aCallbackID: String; aCallbackMessageID: Integer);
+begin
+  { A join ban leaves no message row: the spammer mark it set is the only
+    state to check, so a second tap answers instead of unmarking again }
+  if ORM.UserByID(aInspectedUser).Spammer<>_msSpam then
+  begin
+    Bot.answerCallbackQuery(aCallbackID, _sBnAlrdyRlbck, False, EmptyStr, 1000);
+    Exit;
+  end;
+  Bot.deleteMessage(aCallbackMessageID);
+  RollbackErroneousJoin(aInspectedChat, aInspectedUser);
+end;
+
 procedure TAdminHelper.AdminSpamVerdict(const aIsSpamStr, aCallbackID: String; aInspectedChat, aExecutor: Int64;
   aInspectedMessage: Integer);
 var
   aIsSpam: Boolean;
+  aUndoRoute: String;
 begin
   if not TryStrToBool(aIsSpamStr, aIsSpam) then
     Exit;
+  { Only a spam verdict leaves something to undo: the Not Spam one bans
+    nobody, so its card carries no rollback entry }
+  if aIsSpam then
+    aUndoRoute:=RouteCmdSpamLastChecking(aInspectedChat, aInspectedMessage, True)
+  else
+    aUndoRoute:=EmptyStr;
   if ORM.GetMessage(aInspectedChat, aInspectedMessage) then
   begin
     if ORM.ModifyMessageIfNotChecked(aIsSpam, aExecutor) then
     begin
       Current.BanOrNotToBan(aInspectedChat, ORM.Message.User,  ORM.Message.UserName, aInspectedMessage, aIsSpam);
       if not Current.InspectedMessage.IsEmpty then
-        _SpamFilterWorker.Train(Current, aIsSpam);            
-      ChangeKeyboardAfterCheckedOut(aIsSpam, ORM.Message.User, ORM.Message.UserName);
+        _SpamFilterWorker.Train(Current, aIsSpam);
+      ChangeKeyboardAfterCheckedOut(aIsSpam, ORM.Message.User, ORM.Message.UserName, False, aUndoRoute);
     end
     else begin
-      ChangeKeyboardAfterCheckedOut(ORM.Message.IsSpam=_msSpam, ORM.Message.User, ORM.Message.UserName);
+      { The card is re-rendered in the state the first verdict left it in,
+        undo entry included when that state was the ban }
+      if ORM.Message.IsSpam=_msSpam then
+        aUndoRoute:=RouteCmdSpamLastChecking(aInspectedChat, aInspectedMessage, True)
+      else
+        aUndoRoute:=EmptyStr;
+      ChangeKeyboardAfterCheckedOut(ORM.Message.IsSpam=_msSpam, ORM.Message.User, ORM.Message.UserName,
+        False, aUndoRoute);
       Bot.answerCallbackQuery(aCallbackID, _sInspctdMsgWsChckdOt);
     end
   end
@@ -691,7 +808,12 @@ begin
   if ORM.GetReaction(aInspectedChat, aInspectedUser) then
   begin
     Current.BanReactionSpam(aInspectedChat, ORM.Reaction.User,  ORM.Reaction.UserName, aIsSpam);
-    ChangeKeyboardAfterCheckedOut(aIsSpam, ORM.Reaction.User, ORM.Reaction.UserName);
+    { The banned reaction author can be rolled back right on the card }
+    if aIsSpam then
+      ChangeKeyboardAfterCheckedOut(True, ORM.Reaction.User, ORM.Reaction.UserName,
+        False, RouteCmdReactionRollback(aInspectedChat, aInspectedUser, True))
+    else
+      ChangeKeyboardAfterCheckedOut(False, ORM.Reaction.User, ORM.Reaction.UserName);
   end
   else
     Bot.Logger.Error(Format('There is no the reaction user #%d in the chat #%d', [aInspectedUser, aInspectedChat]));
@@ -730,7 +852,7 @@ begin
 end;
 
 procedure TAdminHelper.ChangeKeyboardAfterCheckedOut(aIsSpam: Boolean; aInspectedUser: Int64;
-  const aInspectedUserName: String; aIsUserPrivacy: Boolean);
+  const aInspectedUserName: String; aIsUserPrivacy: Boolean; const aUndoRoute: String);
 var
   aReplyMarkup: TReplyMarkup;
   s: String;
@@ -742,10 +864,14 @@ begin
     else
       s:=Format(_sInspctdUsr, [_sBndUsr, aInspectedUserName]);
 
-    if aIsUserPrivacy then                                                                             
+    if aIsUserPrivacy then
       aReplyMarkup.CreateInlineKeyBoard.Add.AddButton(s, RouteMsgUsrPrvcy)
     else
       aReplyMarkup.CreateInlineKeyBoard.Add.AddButtonUrl(s, Format(_dTgUsrUrl, [aInspectedUser]));
+    { The undo entry survives the privacy fallback below: it is a callback
+      button and needs no tg://user URL }
+    if not aUndoRoute.IsEmpty then
+      aReplyMarkup.CreateInlineKeyBoard.Add.AddButton(_sIsErnsBn, aUndoRoute);
     Bot.editMessageReplyMarkup(Bot.CurrentMessage.ChatId, Bot.CurrentMessage.MessageId, EmptyStr, aReplyMarkup);
   finally
     aReplyMarkup.Free;
@@ -754,24 +880,39 @@ begin
   begin
     aIsUserPrivacy:=(Bot.LastErrorCode=400) and ContainsStr(Bot.LastErrorDescription, _tgErrBtnUsrPrvcyRstrctd);
     if aIsUserPrivacy then
-      ChangeKeyboardAfterCheckedOut(aIsSpam, aInspectedUser, aInspectedUserName, True);
+      ChangeKeyboardAfterCheckedOut(aIsSpam, aInspectedUser, aInspectedUserName, True, aUndoRoute);
   end;
 end;
 
 procedure TAdminHelper.ComfirmationErroneousBan(aInspectedChat: Int64; aInspectedMessage: Integer);
+begin
+  AskRollbackConfirmation(_sCnfrmtnRlbckBn, RouteCmdSpamLastChecking(aInspectedChat, aInspectedMessage, False));
+end;
+
+procedure TAdminHelper.AskRollbackConfirmation(const aText, aYesRoute: String);
 var
   aReplyMarkup: TReplyMarkup;
 begin
   aReplyMarkup:=TReplyMarkup.Create;
   try
     aReplyMarkup.CreateInlineKeyBoard.Add.AddButtons([
-        'Yes, rollback ban action', RouteCmdSpamLastChecking(aInspectedChat, aInspectedMessage, False),
+        'Yes, rollback ban action', aYesRoute,
         'Close: ban was correct', 'spam hide'
       ]);
-    Bot.sendMessage(_sCnfrmtnRlbckBn, pmMarkdown, False, aReplyMarkup);
-  finally             
-    AReplyMarkup.Free;
+    Bot.sendMessage(aText, pmMarkdown, False, aReplyMarkup);
+  finally
+    aReplyMarkup.Free;
   end;
+end;
+
+procedure TAdminHelper.ComfirmationRollbackReaction(aInspectedChat, aInspectedUser: Int64);
+begin
+  AskRollbackConfirmation(_sCnfrmtnRlbckRctn, RouteCmdReactionRollback(aInspectedChat, aInspectedUser, False));
+end;
+
+procedure TAdminHelper.ComfirmationRollbackJoin(aInspectedChat, aInspectedUser: Int64);
+begin
+  AskRollbackConfirmation(_sCnfrmtnRlbckJn, RouteCmdJoinRollback(aInspectedChat, aInspectedUser, False));
 end;
 
 procedure TAdminHelper.UpdateModeratorsForChat(aChat, aFrom: Int64);

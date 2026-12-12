@@ -14,12 +14,12 @@ msgstr ""
 #: actionadminhelper._sbnalrdyrlbck
 msgctxt "actionadminhelper._sbnalrdyrlbck"
 msgid "This ban action has already been rolled back"
-msgstr ""
+msgstr "Это действие бана уже было отменено"
 
 #: actionadminhelper._sbnrlbck
 msgctxt "actionadminhelper._sbnrlbck"
 msgid "The user's ban was rolled back: unbanning and rating returning "
-msgstr ""
+msgstr "Бан пользователя был отменён: разблокировка и возврат рейтинга"
 
 #: actionadminhelper._sbtnback
 msgid "◀️ Back"
@@ -28,12 +28,20 @@ msgstr ""
 #: actionadminhelper._scmplnntisfldbybt
 msgctxt "actionadminhelper._scmplnntisfldbybt"
 msgid "The complaint is filed by the bot itself"
-msgstr ""
+msgstr "Жалоба подана самим ботом"
 
 #: actionadminhelper._scnfrmtnrlbckbn
 msgctxt "actionadminhelper._scnfrmtnrlbckbn"
 msgid "Do you think the ban was wrong? If the ban is rolled back, the complainant's rating will be downgraded and the inspected user who sent this message will be unbanned."
-msgstr ""
+msgstr "Вы считаете бан ошибочным? Если бан будет отменён, рейтинг автора жалобы будет понижен, а оставивший это сообщение пользователь будет разблокирован."
+
+#: actionadminhelper._scnfrmtnrlbckjn
+msgid "Do you think the ban was wrong? If the ban is rolled back, the new member will be unbanned and no longer treated as a spammer."
+msgstr "Вы считаете бан ошибочным? Если бан будет отменён, новый участник будет разблокирован и больше не будет считаться спамером."
+
+#: actionadminhelper._scnfrmtnrlbckrctn
+msgid "Do you think the ban was wrong? If the ban is rolled back, the author of the reaction will be unbanned and no longer treated as a spammer."
+msgstr "Вы считаете бан ошибочным? Если бан будет отменён, автор реакции будет разблокирован и больше не будет считаться спамером."
 
 #: actionadminhelper._sdbgspminf
 #, object-pascal-format
@@ -68,7 +76,7 @@ msgstr ""
 #: actionadminhelper._sinspctdmsgwschckdot
 msgctxt "actionadminhelper._sinspctdmsgwschckdot"
 msgid "The message has already been verified"
-msgstr ""
+msgstr "Сообщение уже проверено"
 
 #: actionadminhelper._sjnbtnoff
 msgid "New members: off"
@@ -77,6 +85,10 @@ msgstr "Новые участники: выкл."
 #: actionadminhelper._sjnbtnon
 msgid "New members: on"
 msgstr "Новые участники: вкл."
+
+#: actionadminhelper._sjnrlbck
+msgid "The new member's ban was rolled back: the user was unbanned and unmarked as a spammer"
+msgstr "Бан нового участника был отменён: пользователь разблокирован и больше не помечен как спамер"
 
 #: actionadminhelper._snogrps
 msgid "You are not receiving moderation notifications in any group yet"
@@ -93,6 +105,10 @@ msgstr ""
 #: actionadminhelper._sntflgnd
 msgid "🔔 — on, 🔕 — off; tap the flag to toggle. The bot also turns the notifications off itself when it cannot deliver a message to you"
 msgstr ""
+
+#: actionadminhelper._srctnrlbck
+msgid "The reaction author's ban was rolled back: the user was unbanned and unmarked as a spammer"
+msgstr "Бан автора реакции был отменён: пользователь разблокирован и больше не помечен как спамер"
 
 #: actionadminhelper._sspmbsemj
 msgid "It is identified as a spam based on emojies in the message"
@@ -160,7 +176,7 @@ msgstr ""
 #: telegram_cmn._sisernsbn
 msgctxt "telegram_cmn._sisernsbn"
 msgid "Is this erroneous ban?"
-msgstr ""
+msgstr "Это ошибочный бан?"
 
 #: telegram_cmn._sisthsrctnspm
 #, object-pascal-format
