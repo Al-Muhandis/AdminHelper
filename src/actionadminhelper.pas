@@ -32,7 +32,11 @@ type
     procedure BtCmndUpdate({%H-}aSender: TObject; const {%H-}ACommand: String; aMessage: TTelegramMessageObj);
     procedure BtRcvChatMemberUpdated({%H-}ASender: TTelegramSender; aChatMemberUpdated: TTelegramChatMemberUpdated);
     procedure BtRcvMessage({%H-}ASender: TObject; AMessage: TTelegramMessageObj);
+    { The private-chat entry of a forwarded spam report: answers a forward
+      with the Spam/Not Spam card quoting it, and a plain text with the hint }
+    procedure BtRcvForwarded(aMessage: TTelegramMessageObj);
     procedure BtRcvReaction({%H-}aSender: TObject; aMessageReaction: TTelegramMessageReactionUpdated);
+    procedure BtClbckFSpm({%H-}ASender: TObject; ACallback: TCallbackQueryObj);
     procedure ChangeKeyboardAfterCheckedOut(aIsSpam: Boolean; aInspectedUser: Int64; const aInspectedUserName: String;
       aIsUserPrivacy: Boolean = False; const aUndoRoute: String = '');
     procedure ComfirmationErroneousBan(aInspectedChat: Int64; aInspectedMessage: Integer);
@@ -79,6 +83,13 @@ type
     procedure TryRollbackErroneousJoin(aInspectedChat, aInspectedUser: Int64; const aCallbackID: String;
       aCallbackMessageID: Integer);
     procedure UpdateModeratorsForChat(aChat, aFrom: Int64);
+    { The Spam/Not Spam keyboard of the report card: the callbacks carry the
+      source identity and the marker telling whether the card quotes the
+      pure forwarded text }
+    function ForwardReportMarkup(aChat, aMsgID, aUser: Int64; aHasText: Boolean): TReplyMarkup;
+    { The rollback of a mark-only forward verdict: nothing was banned and no
+      row was stored, so only the global spammer mark is undone }
+    procedure TryForwardUndo(aUser: Int64; const aCallbackID: String; aCallbackMessageID: Integer);
   protected
     property BotConfig: TBotConf read FBotConfig write FBotConfig;
     property Current: TCurrentEvent read GetCurrent;
@@ -145,6 +156,19 @@ resourcestring
   _sJnBtnOn=            'New members: on';
   _sJnBtnOff=           'New members: off';
   _sBtnBack=            '◀️ Back';
+  _sFrwrdHnt=           'Forward a spam message here: the bot will offer to mark it as spam or not spam. '+
+    'Messages whose sender hides the forwarding details cannot be processed';
+  _sFrwrdMdia=          'A forwarded media message without text';
+  _sFrwrdFlD=           'The complaint was filed: the moderators of the source chat will decide';
+  _sFrwrdMrkd=          'The author was marked as a spammer: the bot will ban him on every join';
+  _sFrwrdTrnd=          'The filter was trained on this message';
+  _sFrwrdLwRnk=         'Your rank must be Patrol or higher to mark spam by forwarding';
+  _sFrwrdNtMdr=         'You are not a moderator of the chat this message came from';
+  _sFrwrdNoAth=         'The author of this message is unknown: there is nothing to mark';
+  _sFrwrdNoChat=        'The bot is no longer a member of the chat this message came from';
+  _sCnfrmtnRlbckFrwrd=  'Do you think the mark was wrong? '+
+    'If the mark is rolled back, the author will no longer be treated as a spammer.';
+  _sFrwrdUnmrkd=        'The author is no longer treated as a spammer';
 
 const
   { setMyCommands descriptions: plain literals because the resourcestring
@@ -578,6 +602,14 @@ procedure TAdminHelper.BtRcvMessage(ASender: TObject; AMessage: TTelegramMessage
 begin
   Current.AssignInspectedFromMsg(AMessage);
   Current.Complainant:=nil;
+  if AMessage.Chat.ChatType=ctPrivate then
+  begin
+    { The private chat moderates nothing: a forwarded message becomes a spam
+      report, everything else is answered with the hint }
+    BtRcvForwarded(AMessage);
+    Bot.UpdateProcessed:=True;
+    Exit;
+  end;
   if not Current.IsGroup then
     Exit;
   { Check if there is a service message (without text or media) }
@@ -626,9 +658,254 @@ begin
     try
       if aChatMember.StatusType<>msMember then
         Current.ProcessSpamReaction(False, _msUnknown);
-    finally                                         
+    finally
       aChatMember.Free;
     end;
+end;
+
+{ The private chat moderates nothing: a forward the origin lets the bot
+  attribute turns into the verdict card replying to it, a plain text into
+  the hint, everything else stays silent }
+procedure TAdminHelper.BtRcvForwarded(aMessage: TTelegramMessageObj);
+var
+  aChatID, aUserID: Int64;
+  aHasText: Boolean;
+  aMarkup: TReplyMarkup;
+  aMsgID: Integer;
+  aText: String;
+begin
+  if not ForwardReportIdentity(aMessage, aChatID, aUserID, aMsgID, aHasText) then
+  begin
+    if not aMessage.Text.IsEmpty then
+      Bot.sendMessage(_sFrwrdHnt);
+    Exit;
+  end;
+  { Service forwards carry nothing to report }
+  if Current.ContentType=cntUnknown then
+    Exit;
+  { The forwarder demonstrably reads the bot: the stale undeliverable marks
+    clear exactly like on /settings }
+  ORM.ResetNotifyErrors(aMessage.From.ID);
+  Bot.Logger.Info(Format('Forwarded report: chat #%d, message #%d, author #%d, reporter #%d',
+    [aChatID, aMsgID, aUserID, aMessage.From.ID]));
+  if Current.InspectedMessage.IsEmpty then
+    aText:=_sFrwrdMdia
+  else
+    aText:=ClipForwardText(Current.InspectedMessage);
+  aMarkup:=ForwardReportMarkup(aChatID, aMsgID, aUserID, aHasText);
+  try
+    { The card replies to the forward and carries the forwarded text itself:
+      the verdict handler trains the filter on exactly this text }
+    Bot.sendMessage(aMessage.From.ID, aText, pmDefault, False, aMarkup, aMessage.MessageId);
+  finally
+    aMarkup.Free;
+  end;
+end;
+
+function TAdminHelper.ForwardReportMarkup(aChat, aMsgID, aUser: Int64; aHasText: Boolean): TReplyMarkup;
+var
+  aBtn: TInlineKeyboardButton;
+  aLine: TInlineKeyboardButtons;
+begin
+  Result:=TReplyMarkup.Create;
+  aLine:=Result.CreateInlineKeyBoard.Add;
+  aBtn:=TInlineKeyboardButton.Create('Spam');
+  aBtn.Style:='danger';
+  aBtn.callback_data:=RouteCmdForwardSpam(aChat, aMsgID, aUser, True, aHasText);
+  aLine.Add(aBtn);
+  aBtn:=TInlineKeyboardButton.Create('Not Spam');
+  aBtn.Style:='success';
+  aBtn.callback_data:=RouteCmdForwardSpam(aChat, aMsgID, aUser, False, aHasText);
+  aLine.Add(aBtn);
+end;
+
+{ The forward verdict: the Not Spam press trains the filter and is open to
+  everyone, the Spam press weighs exactly like /spam - a Patrol press marks
+  a newbie for the moderated chats immediately, a Guard press also silently,
+  anything else is filed for the moderators; a source chat known behind the
+  origin lets the whole complaint machinery run, a user origin (what a
+  forwarded group message usually carries) leaves only the filter training
+  and the global mark of the author with its rollback }
+procedure TAdminHelper.BtClbckFSpm(ASender: TObject; ACallback: TCallbackQueryObj);
+var
+  aAuthor: TTelegramUserObj;
+  aCanBeSilent, aIsNewbie, aIsSpam: Boolean;
+  aChatObj: TTelegramChatObj;
+  aChatID, aUserID: Int64;
+  aDefenderStatus: TDefenderStatus;
+  aMsgID: Integer;
+  aMarker, aName: String;
+  aRate, aSpamStatus: Integer;
+
+  function NPar(N: Byte): String;
+  begin
+    Result:=ExtractDelimited(N, ACallback.Data, [' ']);
+  end;
+
+  { The author object the complaint machinery captions the cards with: only
+    the stored name survives the forward, and it is exactly what the group
+    verdict cards show for the inspected user }
+  function CreateInspectedAuthor: TTelegramUserObj;
+  var
+    aUserJSON: TJSONObject;
+  begin
+    aUserJSON:=TJSONObject.Create;
+    try
+      aUserJSON.Add('id', aUserID);
+      aUserJSON.Add('first_name', aName);
+      Result:=TTelegramUserObj.Create(aUserJSON);
+    finally
+      aUserJSON.Free;
+    end;
+  end;
+
+begin
+  if not TryStrToInt64(NPar(2), aChatID) then
+    Exit;
+  if not TryStrToInt(NPar(3), aMsgID) then
+    Exit;
+  if not TryStrToInt64(NPar(4), aUserID) then
+    Exit;
+  aMarker:=NPar(5);
+  if aMarker=_dtRC then
+  begin
+    AskRollbackConfirmation(_sCnfrmtnRlbckFrwrd, RouteCmdForwardUndo(aUserID, False));
+    Bot.UpdateProcessed:=True;
+    Exit;
+  end;
+  if aMarker=_dtR then
+  begin
+    if Assigned(ACallback.Message) then
+      TryForwardUndo(aUserID, ACallback.ID, ACallback.Message.MessageId)
+    else
+      TryForwardUndo(aUserID, ACallback.ID, 0);
+    Bot.UpdateProcessed:=True;
+    Exit;
+  end;
+  aAuthor:=nil;
+  aChatObj:=nil;
+  try
+    aIsSpam:=(aMarker='1');
+    { Only under the text marker is the card text the pure forwarded content:
+      the media cards carry the identity line the filter must never see }
+    if (NPar(6)=_dtTxt) and Assigned(ACallback.Message) then
+      Current.InspectedMessage:=ACallback.Message.Text
+    else
+      Current.InspectedMessage:=EmptyStr;
+    Current.Complainant:=ACallback.From;
+    aRate:=ORM.UserByID(ACallback.From.ID).Rate;
+    Current.ComplainantRate:=aRate;
+    aDefenderStatus:=DefenderStatusOf(aRate, Conf.PatrolRate, Conf.GuardRate);
+    if aUserID<>0 then
+    begin
+      aName:=ORM.UserByID(aUserID).Name;
+      if aName.IsEmpty then
+        aName:='#'+aUserID.ToString;
+    end
+    else
+      aName:=EmptyStr;
+    if not aIsSpam then
+    begin
+      { The conscious ham label is the feature bonus: it grows the training
+        base without touching any verdict state }
+      if not Current.InspectedMessage.IsEmpty then
+        _SpamFilterWorker.Train(Current, False);
+      Bot.answerCallbackQuery(ACallback.ID, _sFrwrdTrnd, False, EmptyStr, 5000);
+      if aUserID<>0 then
+        ChangeKeyboardAfterCheckedOut(False, aUserID, aName);
+      Bot.UpdateProcessed:=True;
+      Exit;
+    end;
+    if aUserID=0 then
+    begin
+      { A chat origin without the author (a post sent on behalf of the chat):
+        nothing to attribute the report to }
+      Bot.answerCallbackQuery(ACallback.ID, _sFrwrdNoAth, False, EmptyStr, 5000);
+      Bot.UpdateProcessed:=True;
+      Exit;
+    end;
+    if aDefenderStatus<dsPatrol then
+    begin
+      { The group lets only Patrol ranks act without a moderator decision }
+      Bot.answerCallbackQuery(ACallback.ID, _sFrwrdLwRnk, False, EmptyStr, 5000);
+      Bot.UpdateProcessed:=True;
+      Exit;
+    end;
+    if (aChatID<>0) and (aMsgID<>0) then
+    begin
+      { A tracked chat behind the origin: the whole complaint machinery runs
+        with the forwarder as the complainant, exactly like /spam }
+      if not ORM.IsModerator(aChatID, ACallback.From.ID) then
+      begin
+        Bot.answerCallbackQuery(ACallback.ID, _sFrwrdNtMdr, False, EmptyStr, 5000);
+        Bot.UpdateProcessed:=True;
+        Exit;
+      end;
+      if not Bot.getChat(aChatID, aChatObj) then
+      begin
+        Bot.answerCallbackQuery(ACallback.ID, _sFrwrdNoChat, False, EmptyStr, 5000);
+        Bot.UpdateProcessed:=True;
+        Exit;
+      end;
+      aAuthor:=CreateInspectedAuthor;
+      Current.InspectedChat:=aChatObj;
+      Current.InspectedUser:=aAuthor;
+      Current.InspectedMessageID:=aMsgID;
+      aIsNewbie:=ORM.IsNewbieInChat(aChatID, aUserID);
+      aSpamStatus:=_msUnknown;
+      if aIsNewbie or (aDefenderStatus>=dsGuard) then
+      begin
+        aSpamStatus:=_msSpam;
+        if not Current.InspectedMessage.IsEmpty then
+          _SpamFilterWorker.Train(Current, True);
+      end;
+      aCanBeSilent:=aIsNewbie and (aDefenderStatus>=dsGuard);
+      Current.ProcessComplaint(aCanBeSilent, aSpamStatus);
+      if aSpamStatus=_msSpam then
+        ChangeKeyboardAfterCheckedOut(True, aUserID, aName, False,
+          RouteCmdSpamLastChecking(aChatID, aMsgID, True))
+      else begin
+        Bot.answerCallbackQuery(ACallback.ID, _sFrwrdFlD, False, EmptyStr, 5000);
+        ChangeKeyboardAfterCheckedOut(False, aUserID, aName);
+      end;
+    end
+    else begin
+      { No source chat is known behind a user origin: the report trains the
+        filter and marks the author the way a moderator verdict would }
+      if not Current.InspectedMessage.IsEmpty then
+        _SpamFilterWorker.Train(Current, True);
+      ORM.SaveUserSpamStatus(aUserID, aName);
+      Bot.sendMessage(Bot.CurrentUser.ID, _sFrwrdMrkd);
+      ChangeKeyboardAfterCheckedOut(True, aUserID, aName, False, RouteCmdForwardUndo(aUserID, True));
+    end;
+    Bot.UpdateProcessed:=True;
+  finally
+    { TCurrentEvent holds the inspected objects by pointer only: the update
+      objects own them in the group flow, so the locally created pair is
+      freed here }
+    aAuthor.Free;
+    aChatObj.Free;
+  end;
+end;
+
+procedure TAdminHelper.TryForwardUndo(aUser: Int64; const aCallbackID: String; aCallbackMessageID: Integer);
+var
+  aName: String;
+begin
+  { The mark-only rollback is keyed by the author alone: a stale card shows
+    up as an author without the spammer mark }
+  if (aUser=0) or (ORM.UserByID(aUser).Spammer<>_msSpam) then
+  begin
+    Bot.answerCallbackQuery(aCallbackID, _sBnAlrdyRlbck, False, EmptyStr, 1000);
+    Exit;
+  end;
+  if aCallbackMessageID<>0 then
+    Bot.deleteMessage(aCallbackMessageID);
+  aName:=ORM.UserByID(aUser).Name;
+  if aName.IsEmpty then
+    aName:='#'+aUser.ToString;
+  ORM.SaveUserSpamStatus(aUser, aName, False);
+  Bot.sendMessage(Bot.CurrentUser.ID, _sFrwrdUnmrkd);
 end;
 
 function TAdminHelper.GetBotORM: TBotORM;
@@ -1047,6 +1324,7 @@ begin
   Bot.CommandHandlers['/'+_dSpm]:=@BtCmndSpam;
   Bot.CallbackHandlers['m']:=@BtClbckMessage;
   Bot.CallbackHandlers[_dSpm]:=@BtClbckSpam;
+  Bot.CallbackHandlers[_dFSpm]:=@BtClbckFSpm;
   Bot.CallbackHandlers[_dSttngs]:=@BtClbckSettings;
   Bot.CallbackHandlers[_dGrpSet]:=@BtClbckGroupSettings;
   Bot.CallbackHandlers[_dSetBack]:=@BtClbckSettingsBack;

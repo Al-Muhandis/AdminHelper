@@ -100,6 +100,27 @@ function RouteCmdReactionRollback(aChat, aUser: Int64; IsConfirmation: Boolean):
 { The Undo entry of the new-member cards: rolls the join ban back; the
   confirmation form asks before acting, the plain one performs the rollback }
 function RouteCmdJoinRollback(aChat, aUser: Int64; IsConfirmation: Boolean): String;
+{ The verdict buttons of a forwarded spam report: the source identity rides
+  in the (chat, message, user) triple, zeroed where the forward origin does
+  not carry it; the trailing text marker tells the handler the card text is
+  the pure forwarded content and safe to train the filter on }
+function RouteCmdForwardSpam(aChat, aMsg, aUser: Int64; IsSpam, aHasText: Boolean): String;
+{ The Undo entry of a forwarded report that only marked the author: no row
+  backs the mark, so the rollback is keyed by the author alone with the
+  (chat, message) pair zeroed }
+function RouteCmdForwardUndo(aUser: Int64; IsConfirmation: Boolean): String;
+{ Reads the forward origin Telegram attached to the message: the chat origin
+  (posts sent on behalf of a chat, channels) carries the source chat and the
+  message id, the user origin only the author. Both objects absent means the
+  author hid the forwarding details: such a report cannot be attributed and
+  the caller answers with the hint instead of the verdict card. aHasText is
+  True when the message carries text or a caption the filter can train on }
+function ForwardReportIdentity(aMessage: TTelegramMessageObj; out aChat, aUser: Int64;
+  out aMsgID: Integer; out aHasText: Boolean): Boolean;
+{ Telegram rejects texts over 4096 characters: the quoted forward text is
+  clipped to a safe size on a UTF-8 codepoint boundary, since a byte cut
+  through a multi-byte sequence would fail the API call }
+function ClipForwardText(const aText: String): String;
 { Returns from the per-group screen to the general settings list }
 function RouteCmdSettingsBack: String;
 function RouteMsgUsrPrvcy: String;
@@ -130,6 +151,8 @@ const
   _dtR=          'r';  // rollback ban action
   _dtRC=         'rc'; // confirmation of rollback ban action
   _dtJn=         'jn'; // selects the new-members flag on the per-group screen
+  _dFSpm=        'fspam'; { callback route: a forwarded spam report }
+  _dtTxt=        't'; // the card text is the pure forwarded content
 
 resourcestring
   _sInspctdUsr='Inspected user';
@@ -260,6 +283,94 @@ begin
   else
     aSym:=_dtR;
   Result:=RouteCmdJoinSpam(aChat, aUser)+' '+aSym;
+end;
+
+{ The Ord(Boolean) verdict keeps the route readable and the trailing text
+  marker stays optional: a media forward trains nothing, so its handler must
+  not mistake the identity line of the card for the content }
+function RouteCmdForwardSpam(aChat, aMsg, aUser: Int64; IsSpam, aHasText: Boolean): String;
+begin
+  Result:=_dFSpm+' '+aChat.ToString+' '+aMsg.ToString+' '+aUser.ToString+' '+Ord(IsSpam).ToString;
+  if aHasText then
+    Result+=' '+_dtTxt;
+end;
+
+function RouteCmdForwardUndo(aUser: Int64; IsConfirmation: Boolean): String;
+var
+  aSym: String;
+begin
+  if IsConfirmation then
+    aSym:=_dtRC
+  else
+    aSym:=_dtR;
+  Result:=_dFSpm+' 0 0 '+aUser.ToString+' '+aSym;
+end;
+
+function ForwardReportIdentity(aMessage: TTelegramMessageObj; out aChat, aUser: Int64;
+  out aMsgID: Integer; out aHasText: Boolean): Boolean;
+var
+  aMedia, aText: String;
+begin
+  aChat:=0;
+  aMsgID:=0;
+  aUser:=0;
+  aMessage.ContentFromMessage(aText, aMedia);
+  aHasText:=(aText<>EmptyStr);
+  Result:=Assigned(aMessage.ForwardFromChat) or Assigned(aMessage.ForwardFrom);
+  if not Result then
+    Exit;
+  { The chat origin names the source post, the user origin names the author:
+    anonymous posts keep the chat but carry no author, ordinary group
+    messages forwarded to the bot carry the author alone }
+  if Assigned(aMessage.ForwardFromChat) then
+  begin
+    aChat:=aMessage.ForwardFromChat.ID;
+    aMsgID:=aMessage.ForwardFromMessageID;
+  end;
+  if Assigned(aMessage.ForwardFrom) then
+    aUser:=aMessage.ForwardFrom.ID;
+end;
+
+function ClipForwardText(const aText: String): String;
+const
+  _ClipLimit=4000;
+var
+  aB, aCut, aSeqLen: Integer;
+begin
+  Result:=aText;
+  if Length(Result)<=_ClipLimit then
+    Exit;
+  aCut:=_ClipLimit;
+  aB:=Ord(aText[aCut]);
+  if (aB and $C0)=$80 then
+  begin
+    { A continuation byte at the cut: walk back to the lead of the sequence
+      the cut runs through }
+    while (aCut>1) and ((Ord(aText[aCut]) and $C0)=$80) do
+      Dec(aCut);
+    aB:=Ord(aText[aCut]);
+  end;
+  if aB>=$80 then
+  begin
+    { A lead byte at the cut means its sequence is the one split: keep the
+      sequence whole only when it still fits under the limit, otherwise drop
+      it and end on the previous boundary }
+    if (aB and $E0)=$C0 then
+      aSeqLen:=2
+    else
+      if (aB and $F0)=$E0 then
+        aSeqLen:=3
+      else
+        if (aB and $F8)=$F0 then
+          aSeqLen:=4
+        else
+          aSeqLen:=1;
+    if aCut+aSeqLen-1<=_ClipLimit then
+      aCut:=aCut+aSeqLen-1
+    else
+      Dec(aCut);
+  end;
+  Result:=Copy(aText, 1, aCut);
 end;
 
 function RouteCmdSettingsBack: String;

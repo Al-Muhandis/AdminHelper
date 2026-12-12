@@ -35,6 +35,10 @@ msgctxt "actionadminhelper._scnfrmtnrlbckbn"
 msgid "Do you think the ban was wrong? If the ban is rolled back, the complainant's rating will be downgraded and the inspected user who sent this message will be unbanned."
 msgstr ""
 
+#: actionadminhelper._scnfrmtnrlbckfrwrd
+msgid "Do you think the mark was wrong? If the mark is rolled back, the author will no longer be treated as a spammer."
+msgstr ""
+
 #: actionadminhelper._scnfrmtnrlbckjn
 msgid "Do you think the ban was wrong? If the ban is rolled back, the new member will be unbanned and no longer treated as a spammer."
 msgstr ""
@@ -47,6 +51,46 @@ msgstr ""
 #, object-pascal-format
 msgctxt "actionadminhelper._sdbgspminf"
 msgid "Ln spam probability: %n, Ln ham probability: %n. Spam Factor: %n"
+msgstr ""
+
+#: actionadminhelper._sfrwrdfld
+msgid "The complaint was filed: the moderators of the source chat will decide"
+msgstr ""
+
+#: actionadminhelper._sfrwrdhnt
+msgid "Forward a spam message here: the bot will offer to mark it as spam or not spam. Messages whose sender hides the forwarding details cannot be processed"
+msgstr ""
+
+#: actionadminhelper._sfrwrdlwrnk
+msgid "Your rank must be Patrol or higher to mark spam by forwarding"
+msgstr ""
+
+#: actionadminhelper._sfrwrdmdia
+msgid "A forwarded media message without text"
+msgstr ""
+
+#: actionadminhelper._sfrwrdmrkd
+msgid "The author was marked as a spammer: the bot will ban him on every join"
+msgstr ""
+
+#: actionadminhelper._sfrwrdnoath
+msgid "The author of this message is unknown: there is nothing to mark"
+msgstr ""
+
+#: actionadminhelper._sfrwrdnochat
+msgid "The bot is no longer a member of the chat this message came from"
+msgstr ""
+
+#: actionadminhelper._sfrwrdntmdr
+msgid "You are not a moderator of the chat this message came from"
+msgstr ""
+
+#: actionadminhelper._sfrwrdtrnd
+msgid "The filter was trained on this message"
+msgstr ""
+
+#: actionadminhelper._sfrwrdunmrkd
+msgid "The author is no longer treated as a spammer"
 msgstr ""
 
 #: actionadminhelper._sgrpid

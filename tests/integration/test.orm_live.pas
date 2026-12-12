@@ -34,6 +34,7 @@ type
     procedure MembershipNewbieDetection;
     procedure GetMessageReconnectsAfterKill;
     procedure ReactionRollbackStateFlips;
+    procedure ForwardMarkUndoRoundtrip;
   end;
 
 implementation
@@ -483,6 +484,28 @@ begin
       "already rolled back" exactly on this state }
     AssertTrue('a repeated rollback must be recognizable',
       ORM.Reaction.IsSpam=_msNotSpam);
+  finally
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.ForwardMarkUndoRoundtrip;
+var
+  ORM: TBotORM;
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  try
+    { The forwarded-report verdict marks the author globally the way a
+      moderator verdict does, and its rollback clears the mark: the same
+      SaveUserSpamStatus pair the join ban and its undo use }
+    ORM.SaveUserSpamStatus(900001, 'Forwarded Bot');
+    AssertTrue('the marked author must be stored', ORM.GetUserByID(900001));
+    AssertTrue('the mark must be stored', ORM.User.Spammer=_msSpam);
+    AssertTrue('the name must be stored', ORM.User.Name='Forwarded Bot');
+    ORM.SaveUserSpamStatus(900001, 'Forwarded Bot', False);
+    AssertTrue('the rollback must find the author', ORM.GetUserByID(900001));
+    AssertTrue('the rollback must clear the mark', ORM.User.Spammer=_msNotSpam);
   finally
     ORM.Free;
   end;
