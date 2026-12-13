@@ -53,6 +53,26 @@ msgctxt "actionadminhelper._sdbgspminf"
 msgid "Ln spam probability: %n, Ln ham probability: %n. Spam Factor: %n"
 msgstr ""
 
+#: actionadminhelper._sfrwrdclmcnfmd
+msgid "This message already has a verdict: your report is confirmed"
+msgstr "По этому сообщению уже есть вердикт: ваша отметка подтверждена"
+
+#: actionadminhelper._sfrwrdclmdne
+msgid "The report is accepted and waits for a verdict"
+msgstr "Отметка принята и ждёт вердикта"
+
+#: actionadminhelper._sfrwrdclmham
+msgid "The report is accepted: the rating grows when a moderator or a Guard confirms it is not spam"
+msgstr "Отметка принята: рейтинг вырастет, когда модератор или Страж подтвердит, что это не спам"
+
+#: actionadminhelper._sfrwrdclmrftd
+msgid "This message already has a verdict: your report is refuted"
+msgstr "По этому сообщению уже есть вердикт: ваша отметка опровергнута"
+
+#: actionadminhelper._sfrwrdclmspm
+msgid "The report is accepted: the rating grows when a moderator or a Guard confirms it is spam"
+msgstr "Отметка принята: рейтинг вырастет, когда модератор или Страж подтвердит, что это спам"
+
 #: actionadminhelper._sfrwrdfld
 msgid "The complaint was filed: the moderators of the source chat will decide"
 msgstr "Жалоба подана: решение останется за модераторами исходного чата"
@@ -60,10 +80,6 @@ msgstr "Жалоба подана: решение останется за мод
 #: actionadminhelper._sfrwrdhnt
 msgid "Forward a spam message here: the bot will offer to mark it as spam or not spam. Messages whose sender hides the forwarding details cannot be processed"
 msgstr "Перешлите спам-сообщение сюда: бот предложит пометить его как спам или не спам. Сообщения со скрытыми данными пересылки обработать нельзя"
-
-#: actionadminhelper._sfrwrdlwrnk
-msgid "Your rank must be Patrol or higher to mark spam by forwarding"
-msgstr "Чтобы помечать спам пересылкой, нужен ранг не ниже Патруля"
 
 #: actionadminhelper._sfrwrdmdia
 msgid "A forwarded media message without text"
@@ -81,9 +97,13 @@ msgstr "Автор этого сообщения неизвестен: поме�
 msgid "The bot is no longer a member of the chat this message came from"
 msgstr "Бот больше не состоит в чате, откуда пришло это сообщение"
 
-#: actionadminhelper._sfrwrdntmdr
-msgid "You are not a moderator of the chat this message came from"
-msgstr "Вы не модератор чата, откуда пришло это сообщение"
+#: actionadminhelper._sfrwrdnovrdct
+msgid "Only a moderator or a Guard can pass or overturn a verdict"
+msgstr "Выносить или отменять вердикт могут только модераторы и Стражи"
+
+#: actionadminhelper._sfrwrdstale
+msgid "This card is outdated: forward the message to the bot again"
+msgstr "Эта карточка устарела: перешлите сообщение боту ещё раз"
 
 #: actionadminhelper._sfrwrdtrnd
 msgid "The filter was trained on this message"
@@ -92,6 +112,14 @@ msgstr "Фильтр обучен на этом сообщении"
 #: actionadminhelper._sfrwrdunmrkd
 msgid "The author is no longer treated as a spammer"
 msgstr "Автор больше не считается спамером."
+
+#: actionadminhelper._sfrwrdvrdctdne
+msgid "This message already has this verdict"
+msgstr "По этому сообщению уже вынесен такой вердикт"
+
+#: actionadminhelper._sfrwrdvrdctfnl
+msgid "This message has already been reviewed once: its verdict is final"
+msgstr "Это сообщение уже пересматривали: его вердикт окончателен"
 
 #: actionadminhelper._sgrpid
 #, object-pascal-format

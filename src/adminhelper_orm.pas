@@ -140,14 +140,96 @@ type
     property CreatedAt: Int64 read FCreatedAt write FCreatedAt;
   end;
 
+  { TClaim }
+  { A report on a forwarded message filed by a user carrying no verdict
+    right. It trains nothing and waits for the verdict on the same content
+    key, which then confirms or refutes it }
+
+  TClaim = class(THelperObjctRoot)
+  private
+    FAuthor: Int64;
+    FChat: Int64;
+    FClaimant: Int64;
+    FCKey: String;
+    FCreatedAt: Int64;
+    FIsSpam: Integer;
+    FMessage: Integer;
+    FStatus: Integer;
+  public
+    procedure Clear; override;
+  published
+    { The content key: ForwardChatKey of the source post or ForwardContentHash
+      of the content itself }
+    property CKey: String read FCKey write FCKey;
+    property Claimant: Int64 read FClaimant write FClaimant;
+    property Author: Int64 read FAuthor write FAuthor;
+    property Chat: Int64 read FChat write FChat;
+    property Message: Integer read FMessage write FMessage;
+    { The direction of the report: _msSpam claims spam, _msNotSpam claims ham }
+    property IsSpam: Integer read FIsSpam write FIsSpam;
+    { One of the _cs constants }
+    property Status: Integer read FStatus write FStatus;
+    property CreatedAt: Int64 read FCreatedAt write FCreatedAt;
+  end;
+
+  { TVerdict }
+  { The verdict passed on a content key by a user carrying the verdict
+    right. Its existence is what stops the filter from training on the same
+    content twice and the claims from being settled twice }
+
+  TVerdict = class(THelperObjctRoot)
+  private
+    FCKey: String;
+    FCreatedAt: Int64;
+    FExecutor: Int64;
+    FIsSpam: Integer;
+    FOverturned: Boolean;
+  public
+    procedure Clear; override;
+  published
+    property CKey: String read FCKey write FCKey;
+    { The verdict in force: _msSpam or _msNotSpam }
+    property IsSpam: Integer read FIsSpam write FIsSpam;
+    property Executor: Int64 read FExecutor write FExecutor;
+    { True once the opposite verdict replaced the first one: a content is
+      reviewed once, afterwards its verdict is final }
+    property Overturned: Boolean read FOverturned write FOverturned;
+    property CreatedAt: Int64 read FCreatedAt write FCreatedAt;
+  end;
+
   TopfBotUsers = specialize TdGSQLdbEntityOpf<TBotUser>;
   TopfMessages = specialize TdGSQLdbEntityOpf<TTelegramMessage>;
   TopfReactions = specialize TdGSQLdbEntityOpf<TTelegramReaction>;
   TopfComplaints = specialize TdGSQLdbEntityOpf<TComplaint>;
   TopfChatMembers = specialize TdGSQLdbEntityOpf<TChatMember>;
   TopfMemberships = specialize TdGSQLdbEntityOpf<TMembership>;
+  TopfClaims = specialize TdGSQLdbEntityOpf<TClaim>;
+  TopfVerdicts = specialize TdGSQLdbEntityOpf<TVerdict>;
 
   TInt64List = specialize TFPGList<Int64>;
+  TIntList = specialize TFPGList<Integer>;
+
+  { What became of a verdict passed on a content key }
+  TVerdictOutcome = (
+    { The first verdict on the content: the claims are settled by it }
+    voNew,
+    { The opposite verdict replaced the first one: the settlements reverse }
+    voOverturn,
+    { The verdict is already in force: nothing is trained or settled again }
+    voDuplicate,
+    { The content has been reviewed once already: the verdict is final }
+    voFinal
+  );
+
+  { What became of a report filed without the verdict right }
+  TClaimOutcome = (
+    { Stored and waiting for a verdict }
+    scPending,
+    { A verdict was already in force: the report is confirmed or refuted }
+    scSettled,
+    { The same report is stored already, or its settlement never reopens }
+    scUnchanged
+  );
 
   { TBotORM }
 
@@ -157,23 +239,33 @@ type
     FDBConfig: TDBConf;
     FLogFileName: String;
     FopChatMembers: TopfChatMembers;
+    FopClaims: TopfClaims;
     FopComplaints: TopfComplaints;
     FopMemberships: TopfMemberships;
     FopMessages: TopfMessages;
     FopReactions: TopfReactions;
     FopUsers: TopfBotUsers;
+    FopVerdicts: TopfVerdicts;
     procedure AddChatMember(aChat, aUser: Int64; aModerator: Boolean); // Without Apply table
     function Con: TdSQLdbConnector;
     class procedure CreateDB({%H-}aConnection: TdSQLdbConnector);
+    function GetClaim: TClaim;
     function GetMessage: TTelegramMessage;
     function GetopChatMembers: TopfChatMembers;
+    function GetopClaims: TopfClaims;
     function GetopComplaints: TopfComplaints;
     function GetopMemberships: TopfMemberships;
     function GetopMessages: TopfMessages;
     function GetopReactions: TopfReactions;
     function GetopUsers: TopfBotUsers;
+    function GetopVerdicts: TopfVerdicts;
     function GetReaction: TTelegramReaction;
     function GetUser: TBotUser;
+    function GetVerdict: TVerdict;
+    { Settles the claims stored under a content key by the verdict passed on
+      it and moves the claimants' ratings accordingly; aOverturn reverses the
+      settlements the first verdict made before it settles what is pending }
+    procedure SettleClaims(const aKey: String; aVerdictIsSpam, aOverturn: Boolean);
   protected
     property opMessages: TopfMessages read GetopMessages;
     property opReactions: TopfReactions read GetopReactions;
@@ -181,6 +273,8 @@ type
     property opChatMembers: TopfChatMembers read GetopChatMembers;
     property opMemberships: TopfMemberships read GetopMemberships;
     property opUsers: TopfBotUsers read GetopUsers;
+    property opClaims: TopfClaims read GetopClaims;
+    property opVerdicts: TopfVerdicts read GetopVerdicts;
   public
     procedure AddChatMembers(aChat: Int64; aModerator: Boolean; aUsers: TInt64List);
     procedure AddComplaint(aComplainant, aInspectedChat: Int64; aInspectedMessage: Integer);
@@ -217,6 +311,25 @@ type
     procedure ModifyReaction(aIsSpam: Boolean);
     function GetUserByID(aUserID: Int64): Boolean;
     function IsModerator(aChat, aUser: Int64): Boolean;
+    { True when the user moderates a chat the member was seen joining: the
+      tie between a moderator and a forwarded message whose source chat
+      Telegram did not name }
+    function IsModeratorOfMember(aUser, aMember: Int64): Boolean;
+    { Loads the claim a claimant filed under a content key; False when there
+      is none }
+    function GetClaim(const aKey: String; aClaimant: Int64): Boolean;
+    { Stores a report filed without the verdict right under the content key;
+      a pending report follows the latest press, a settled one never reopens.
+      A verdict already in force on the content settles the report at once }
+    function SaveClaim(const aKey: String; aClaimant, aAuthor, aChat: Int64; aMessage: Integer;
+      aIsSpam: Boolean): TClaimOutcome;
+    { Loads the verdict in force on a content key; False when there is none }
+    function FindVerdict(const aKey: String): Boolean;
+    { Registers a verdict passed on a content key and settles the claims
+      stored under it: the first verdict settles what is pending, the
+      opposite verdict reverses that settlement once and settles the rest,
+      anything after is final }
+    function ApplyVerdict(const aKey: String; aIsSpam: Boolean; aExecutor: Int64): TVerdictOutcome;
     function ModifyMessageIfNotChecked(aIsSpam: Boolean; aExecutor: Int64 = 0): Boolean;
     procedure UpdateRatings(aChatID: Int64; aMsgID: LongInt; aIsSpam: Boolean; aIsRollback: Boolean = False;
       aExecutor: Int64 = 0);
@@ -228,9 +341,12 @@ type
     procedure Reconnect;
     property DBConfig: TDBConf read FDBConfig write FDBConfig;
     property LogFileName: String read FLogFileName write FLogFileName;
-    property Message: TTelegramMessage read GetMessage;               
+    property Message: TTelegramMessage read GetMessage;
     property Reaction: TTelegramReaction read GetReaction;
     property User: TBotUser read GetUser;
+    { The claim and the verdict the claim and verdict methods leave loaded }
+    property Claim: TClaim read GetClaim;
+    property Verdict: TVerdict read GetVerdict;
   end;
 
 const
@@ -239,6 +355,14 @@ const
     _msNotSpam = -1;
 
     _Penalty = 6;
+
+    { Claim statuses: pending waits for a verdict, confirmed and refuted are
+      its outcomes, withdrawn is a confirmation taken back by an overturned
+      verdict }
+    _csPending   = 0;
+    _csConfirmed = 1;
+    _csRefuted   = -1;
+    _csWithdrawn = 2;
 
 { True for transient connection failures: reconnecting and retrying the query
   helps; anything else (bad SQL, schema mismatch) must propagate }
@@ -362,7 +486,63 @@ begin
   FCreatedAt:=0;
 end;
 
+{ TClaim }
+
+{ The key fields stay: a failed lookup leaves them for the insert that
+  usually follows, the way SaveMembershipAppearance relies on }
+procedure TClaim.Clear;
+begin
+  FAuthor:=0;
+  FChat:=0;
+  FMessage:=0;
+  FIsSpam:=_msUnknown;
+  FStatus:=_csPending;
+  FCreatedAt:=0;
+end;
+
+{ TVerdict }
+
+procedure TVerdict.Clear;
+begin
+  FIsSpam:=_msUnknown;
+  FExecutor:=0;
+  FOverturned:=False;
+  FCreatedAt:=0;
+end;
+
 { TBotORM }
+
+function TBotORM.GetopClaims: TopfClaims;
+begin
+  if not Assigned(FopClaims) then
+  begin
+    FopClaims:=TopfClaims.Create(Con, 'claims');
+    FopClaims.Table.PrimaryKeys.DelimitedText:='ckey,claimant';
+    FopClaims.FieldQuote:='`';
+  end;
+  Result:=FopClaims;
+end;
+
+function TBotORM.GetopVerdicts: TopfVerdicts;
+begin
+  if not Assigned(FopVerdicts) then
+  begin
+    FopVerdicts:=TopfVerdicts.Create(Con, 'verdicts');
+    FopVerdicts.Table.PrimaryKeys.DelimitedText:='ckey';
+    FopVerdicts.FieldQuote:='`';
+  end;
+  Result:=FopVerdicts;
+end;
+
+function TBotORM.GetClaim: TClaim;
+begin
+  Result:=opClaims.Entity;
+end;
+
+function TBotORM.GetVerdict: TVerdict;
+begin
+  Result:=opVerdicts.Entity;
+end;
 
 function TBotORM.GetopUsers: TopfBotUsers;
 begin
@@ -721,6 +901,8 @@ begin
   FopMemberships.Free;
   FopMessages.Free;
   FopUsers.Free;
+  FopVerdicts.Free;
+  FopClaims.Free;
   { The connector destructor releases its client library reference: that
     decrement must not interleave with a parallel connection setup, so it
     runs under the same lock. With the startup reference held by global.pas
@@ -821,6 +1003,243 @@ begin
   opChatMembers.Entity.User:=aUser;
   if opChatMembers.Get() then
     Result:=opChatMembers.Entity.Moderator;
+end;
+
+function TBotORM.IsModeratorOfMember(aUser, aMember: Int64): Boolean;
+var
+  aChats: TopfMemberships.TEntities;
+  aMembership: TMembership;
+begin
+  Result:=False;
+  if (aUser=0) or (aMember=0) then
+    Exit;
+  aChats:=TopfMemberships.TEntities.Create;
+  try
+    opMemberships.Entity.User:=aMember;
+    if not opMemberships.Find(aChats, 'user=:user') then
+      Exit;
+    { IsModerator reads another table, so the membership list stays valid
+      while it is walked }
+    for aMembership in aChats do
+      if IsModerator(aMembership.Chat, aUser) then
+        Exit(True);
+  finally
+    aChats.Free;
+  end;
+end;
+
+function TBotORM.GetClaim(const aKey: String; aClaimant: Int64): Boolean;
+
+  function RetryGet: Boolean;
+  begin
+    Con.Logger.Log(ltCustom,
+      'GetClaim. Warning: the error occurred during connection. Try reconnecting again');
+    Con.Connected:=False;
+    Con.Connected:=True;
+    Result:=opClaims.Get();
+  end;
+
+begin
+  Claim.CKey:=aKey;
+  Claim.Claimant:=aClaimant;
+  try
+    Result:= opClaims.Get();
+  except
+    on E: ESQLDatabaseError do
+      if not CheckDisconnectErr(E.Message) then
+        raise
+      else
+        Result:=RetryGet;
+  end;
+  if not Result then
+    Claim.Clear;
+end;
+
+function TBotORM.SaveClaim(const aKey: String; aClaimant, aAuthor, aChat: Int64; aMessage: Integer;
+  aIsSpam: Boolean): TClaimOutcome;
+
+  function Direction: Integer;
+  begin
+    if aIsSpam then
+      Result:=_msSpam
+    else
+      Result:=_msNotSpam;
+  end;
+
+begin
+  if GetClaim(aKey, aClaimant) then
+  begin
+    if (Claim.Status<>_csPending) or (Claim.IsSpam=Direction) then
+      Exit(scUnchanged);
+    { A pending report follows the latest press }
+    Claim.IsSpam:=Direction;
+    opClaims.Modify(False);
+  end
+  else begin
+    Claim.Author:=aAuthor;
+    Claim.Chat:=aChat;
+    Claim.Message:=aMessage;
+    Claim.IsSpam:=Direction;
+    Claim.Status:=_csPending;
+    Claim.CreatedAt:=DateTimeToUnix(Now, False);
+    opClaims.Add(False);
+  end;
+  opClaims.Apply;
+  Result:=scPending;
+  if FindVerdict(aKey) then
+  begin
+    { The verdict in force decides the report on the spot }
+    SettleClaims(aKey, Verdict.IsSpam=_msSpam, False);
+    if GetClaim(aKey, aClaimant) and (Claim.Status<>_csPending) then
+      Result:=scSettled;
+  end;
+end;
+
+function TBotORM.FindVerdict(const aKey: String): Boolean;
+begin
+  Verdict.CKey:=aKey;
+  Result:=opVerdicts.Get();
+  if not Result then
+    Verdict.Clear;
+end;
+
+procedure TBotORM.SettleClaims(const aKey: String; aVerdictIsSpam, aOverturn: Boolean);
+var
+  aClaims: TopfClaims.TEntities;
+  aClaim: TClaim;
+  aClaimants, aDeltas: TInt64List;
+  aStatuses: TIntList;
+  aDelta, aNewStatus, i: Integer;
+  aIsNew: Boolean;
+begin
+  aClaimants:=TInt64List.Create;
+  aDeltas:=TInt64List.Create;
+  aStatuses:=TIntList.Create;
+  aClaims:=TopfClaims.TEntities.Create;
+  try
+    { The rows are collected before any entity reuse: walking TEntities while
+      the shared ORM entity is repositioned corrupts the walk }
+    opClaims.Entity.CKey:=aKey;
+    if opClaims.Find(aClaims, 'ckey=:ckey') then
+      for aClaim in aClaims do
+      begin
+        aDelta:=0;
+        aNewStatus:=aClaim.Status;
+        if aClaim.Status=_csPending then
+        begin
+          { The verdict rewards the reports pointing its way and penalizes
+            the others, like a moderator verdict does to /spam complaints }
+          if (aClaim.IsSpam=_msSpam)=aVerdictIsSpam then
+          begin
+            aNewStatus:=_csConfirmed;
+            aDelta:=1;
+          end
+          else begin
+            aNewStatus:=_csRefuted;
+            aDelta:=-_Penalty;
+          end;
+        end
+        else if aOverturn then
+          if aClaim.Status=_csConfirmed then
+          begin
+            { The first verdict is taken back, and its reward with it }
+            aNewStatus:=_csWithdrawn;
+            aDelta:=-1;
+          end
+          else if aClaim.Status=_csRefuted then
+          begin
+            { Those the first verdict penalized were right: the penalty
+              returns together with the reward }
+            aNewStatus:=_csConfirmed;
+            aDelta:=_Penalty+1;
+          end;
+        if aDelta<>0 then
+        begin
+          aClaimants.Add(aClaim.Claimant);
+          aDeltas.Add(aDelta);
+          aStatuses.Add(aNewStatus);
+        end;
+      end;
+    for i:=0 to aClaimants.Count-1 do
+    begin
+      aIsNew:=not GetUserByID(aClaimants[i]);
+      opUsers.Entity.Rate:=opUsers.Entity.Rate+aDeltas[i];
+      SaveUser(aIsNew);
+    end;
+    for i:=0 to aClaimants.Count-1 do
+    begin
+      opClaims.Entity.CKey:=aKey;
+      opClaims.Entity.Claimant:=aClaimants[i];
+      if opClaims.Get() then
+      begin
+        opClaims.Entity.Status:=aStatuses[i];
+        opClaims.Modify(False);
+      end;
+    end;
+    if aClaimants.Count>0 then
+      opClaims.Apply;
+  finally
+    aClaims.Free;
+    aStatuses.Free;
+    aDeltas.Free;
+    aClaimants.Free;
+  end;
+end;
+
+function TBotORM.ApplyVerdict(const aKey: String; aIsSpam: Boolean; aExecutor: Int64): TVerdictOutcome;
+
+  function Direction: Integer;
+  begin
+    if aIsSpam then
+      Result:=_msSpam
+    else
+      Result:=_msNotSpam;
+  end;
+
+var
+  aOverturn: Boolean;
+begin
+  if FindVerdict(aKey) then
+  begin
+    if Verdict.Overturned then
+      Exit(voFinal);
+    if Verdict.IsSpam=Direction then
+      Exit(voDuplicate);
+    { The opposite verdict replaces the first one, once }
+    aOverturn:=True;
+    Verdict.IsSpam:=Direction;
+    Verdict.Executor:=aExecutor;
+    Verdict.Overturned:=True;
+    opVerdicts.Modify(False);
+  end
+  else begin
+    aOverturn:=False;
+    Verdict.CKey:=aKey;
+    Verdict.IsSpam:=Direction;
+    Verdict.Executor:=aExecutor;
+    Verdict.Overturned:=False;
+    Verdict.CreatedAt:=DateTimeToUnix(Now, False);
+    opVerdicts.Add(False);
+  end;
+  try
+    opVerdicts.Apply;
+  except
+    on E: ESQLDatabaseError do
+      if CheckDuplicateKeyErr(E.Message) then
+      begin
+        { A concurrent verdict on the same content was stored first: it has
+          settled the claims already }
+        FindVerdict(aKey);
+        Exit(voDuplicate);
+      end
+      else
+        raise;
+  end;
+  SettleClaims(aKey, aIsSpam, aOverturn);
+  if aOverturn then
+    Result:=voOverturn
+  else
+    Result:=voNew;
 end;
 
 function TBotORM.ModifyMessageIfNotChecked(aIsSpam: Boolean; aExecutor: Int64): Boolean;

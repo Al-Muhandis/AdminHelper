@@ -34,13 +34,15 @@ type
   end;
 
 const
-  TableEntities: array[0..5] of TTableEntity = (
+  TableEntities: array[0..7] of TTableEntity = (
     (TableName:'users';       Entity:TBotUser),
     (TableName:'messages';    Entity:TTelegramMessage),
     (TableName:'reactions';   Entity:TTelegramReaction),
     (TableName:'complaints';  Entity:TComplaint),
     (TableName:'chatmembers'; Entity:TChatMember),
-    (TableName:'memberships'; Entity:TMembership)
+    (TableName:'memberships'; Entity:TMembership),
+    (TableName:'claims';      Entity:TClaim),
+    (TableName:'verdicts';    Entity:TVerdict)
   );
 
 function TTestSchemaEntities.FindSchemaFile: String;

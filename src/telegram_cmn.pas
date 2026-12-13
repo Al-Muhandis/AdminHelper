@@ -100,23 +100,37 @@ function RouteCmdReactionRollback(aChat, aUser: Int64; IsConfirmation: Boolean):
 { The Undo entry of the new-member cards: rolls the join ban back; the
   confirmation form asks before acting, the plain one performs the rollback }
 function RouteCmdJoinRollback(aChat, aUser: Int64; IsConfirmation: Boolean): String;
-{ The verdict buttons of a forwarded spam report: the source identity rides
-  in the (chat, message, user) triple, zeroed where the forward origin does
-  not carry it; the trailing text marker tells the handler the card text is
-  the pure forwarded content and safe to train the filter on }
-function RouteCmdForwardSpam(aChat, aMsg, aUser: Int64; IsSpam, aHasText: Boolean): String;
-{ The Undo entry of a forwarded report that only marked the author: no row
-  backs the mark, so the rollback is keyed by the author alone with the
-  (chat, message) pair zeroed }
-function RouteCmdForwardUndo(aUser: Int64; IsConfirmation: Boolean): String;
+{ The content key of a forward with a chat origin: the source post itself }
+function ForwardChatKey(aChat: Int64; aMsg: Integer): String;
+{ The content key of a forward with a user origin, where Telegram names no
+  source post: a 16-digit hash of the text (of the media file id when there
+  is no text), so that the same message forwarded by different people is one
+  content; empty when there is nothing to key by }
+function ForwardContentHash(const aText, aMedia: String): String;
 { Reads the forward origin Telegram attached to the message: the chat origin
   (posts sent on behalf of a chat, channels) carries the source chat and the
   message id, the user origin only the author. Both objects absent means the
   author hid the forwarding details: such a report cannot be attributed and
-  the caller answers with the hint instead of the verdict card. aHasText is
+  the caller answers with the hint instead of the verdict card. aKey is the
+  content key the claims and verdicts are stored under: empty for a chat
+  origin, where ForwardChatKey derives it from the identity. aHasText is
   True when the message carries text or a caption the filter can train on }
 function ForwardReportIdentity(aMessage: TTelegramMessageObj; out aChat, aUser: Int64;
-  out aMsgID: Integer; out aHasText: Boolean): Boolean;
+  out aMsgID: Integer; out aKey: String; out aHasText: Boolean): Boolean;
+{ The verdict buttons of a forwarded spam report: the source identity rides
+  in the (chat, message, user) triple, zeroed where the forward origin does
+  not carry it, followed by the content key (a dash for a chat origin, whose
+  key derives from the identity); the trailing text marker tells the handler
+  the card text is the pure forwarded content and safe to train the filter on }
+function RouteCmdForwardSpam(aChat, aMsg, aUser: Int64; IsSpam: Boolean; const aKey: String = '';
+  aHasText: Boolean = False): String;
+{ The Undo entry of a forwarded report that only marked the author: the
+  confirmation form asks before acting, the plain one overturns the verdict }
+function RouteCmdForwardUndo(aChat, aMsg, aUser: Int64; IsConfirmation: Boolean;
+  const aKey: String = ''; aHasText: Boolean = False): String;
+{ The pressed state of a report card that only filed a claim: the button
+  repeats the answer given to the press }
+function RouteMsgForwardClaim: String;
 { Telegram rejects texts over 4096 characters: the quoted forward text is
   clipped to a safe size on a UTF-8 codepoint boundary, since a byte cut
   through a multi-byte sequence would fail the API call }
@@ -153,6 +167,7 @@ const
   _dtJn=         'jn'; // selects the new-members flag on the per-group screen
   _dFSpm=        'fspam'; { callback route: a forwarded spam report }
   _dtTxt=        't'; // the card text is the pure forwarded content
+  _dtFrwrdClm=   'FrwrdClm'; { info route: the card shows a filed claim }
 
 resourcestring
   _sInspctdUsr='Inspected user';
@@ -285,17 +300,75 @@ begin
   Result:=RouteCmdJoinSpam(aChat, aUser)+' '+aSym;
 end;
 
+{ The content key rides in its own token. A chat origin carries none: its
+  key derives from the identity, which the handler reads off the route
+  anyway, and the 16 digits would push the widest route past the 64 bytes
+  Telegram allows a callback }
+function RouteKeyToken(aChat: Int64; aMsg: Integer; const aKey: String): String;
+begin
+  if ((aChat<>0) and (aMsg<>0)) or aKey.IsEmpty then
+    Result:='-'
+  else
+    Result:=aKey;
+end;
+
+function ForwardChatKey(aChat: Int64; aMsg: Integer): String;
+begin
+  Result:='c'+aChat.ToString+'m'+aMsg.ToString;
+end;
+
+{ The hash wraps by design, so the check switches of the test runners must
+  not turn the multiplication into an overflow error }
+function ForwardContentHash(const aText, aMedia: String): String;
+const
+  { FNV-1a, 64 bit }
+  _FNVOffset = UInt64(14695981039346656037);
+  _FNVPrime = UInt64(1099511628211);
+var
+  aSource: String;
+  aHash: UInt64;
+  aByte: Byte;
+  i: Integer;
+begin
+  if aText<>EmptyStr then
+    aSource:='t'+Trim(aText)
+  else
+    aSource:='m'+aMedia;
+  { Only the kind marker is left: no text and no media to key the content by }
+  if Length(aSource)=1 then
+    Exit(EmptyStr);
+  {$push}{$R-}{$Q-}
+  aHash:=_FNVOffset;
+  for i:=1 to Length(aSource) do
+  begin
+    { ASCII letters fold to lower case; anything beyond is hashed as it is,
+      so the key needs no wide string manager }
+    aByte:=Byte(aSource[i]);
+    if (aByte>=Ord('A')) and (aByte<=Ord('Z')) then
+      Inc(aByte, 32);
+    aHash:=aHash xor aByte;
+    aHash:=aHash*_FNVPrime;
+  end;
+  {$pop}
+  Result:=HexStr(aHash, 16);
+end;
+
 { The Ord(Boolean) verdict keeps the route readable and the trailing text
   marker stays optional: a media forward trains nothing, so its handler must
   not mistake the identity line of the card for the content }
-function RouteCmdForwardSpam(aChat, aMsg, aUser: Int64; IsSpam, aHasText: Boolean): String;
+function RouteCmdForwardSpam(aChat, aMsg, aUser: Int64; IsSpam: Boolean; const aKey: String;
+  aHasText: Boolean): String;
 begin
-  Result:=_dFSpm+' '+aChat.ToString+' '+aMsg.ToString+' '+aUser.ToString+' '+Ord(IsSpam).ToString;
+  Result:=_dFSpm+' '+aChat.ToString+' '+aMsg.ToString+' '+aUser.ToString+' '+Ord(IsSpam).ToString+' '+
+    RouteKeyToken(aChat, aMsg, aKey);
   if aHasText then
     Result+=' '+_dtTxt;
 end;
 
-function RouteCmdForwardUndo(aUser: Int64; IsConfirmation: Boolean): String;
+{ The Undo entry repeats the identity and the key of the card it sits on:
+  the handler overturns the verdict stored under that very key }
+function RouteCmdForwardUndo(aChat, aMsg, aUser: Int64; IsConfirmation: Boolean; const aKey: String;
+  aHasText: Boolean): String;
 var
   aSym: String;
 begin
@@ -303,17 +376,26 @@ begin
     aSym:=_dtRC
   else
     aSym:=_dtR;
-  Result:=_dFSpm+' 0 0 '+aUser.ToString+' '+aSym;
+  Result:=_dFSpm+' '+aChat.ToString+' '+aMsg.ToString+' '+aUser.ToString+' '+aSym+' '+
+    RouteKeyToken(aChat, aMsg, aKey);
+  if aHasText then
+    Result+=' '+_dtTxt;
+end;
+
+function RouteMsgForwardClaim: String;
+begin
+  Result:='m'+' '+_dtFrwrdClm;
 end;
 
 function ForwardReportIdentity(aMessage: TTelegramMessageObj; out aChat, aUser: Int64;
-  out aMsgID: Integer; out aHasText: Boolean): Boolean;
+  out aMsgID: Integer; out aKey: String; out aHasText: Boolean): Boolean;
 var
   aMedia, aText: String;
 begin
   aChat:=0;
   aMsgID:=0;
   aUser:=0;
+  aKey:=EmptyStr;
   aMessage.ContentFromMessage(aText, aMedia);
   aHasText:=(aText<>EmptyStr);
   Result:=Assigned(aMessage.ForwardFromChat) or Assigned(aMessage.ForwardFrom);
@@ -329,6 +411,9 @@ begin
   end;
   if Assigned(aMessage.ForwardFrom) then
     aUser:=aMessage.ForwardFrom.ID;
+  { Without a source post the content itself is the identity }
+  if (aChat=0) or (aMsgID=0) then
+    aKey:=ForwardContentHash(aText, aMedia);
 end;
 
 function ClipForwardText(const aText: String): String;

@@ -21,6 +21,9 @@ type
     procedure RecreateSchema;
     procedure KillOtherConnections(aConn: TSQLConnection);
     function NewORM: TBotORM;
+    { A user stored with a known rating: the claimants and the executors
+      the claim tests start from }
+    procedure SeedUser(aORM: TBotORM; aID: Int64; aRate: Integer);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -35,6 +38,16 @@ type
     procedure GetMessageReconnectsAfterKill;
     procedure ReactionRollbackStateFlips;
     procedure ForwardMarkUndoRoundtrip;
+    { The claims filed on a forwarded message and the verdicts settling them }
+    procedure ClaimFollowsTheLatestPress;
+    procedure SpamVerdictSettlesClaims;
+    procedure HamVerdictSettlesClaims;
+    procedure VerdictTrainsAndSettlesOnce;
+    procedure OverturnReversesTheSettlement;
+    procedure VerdictIsFinalAfterOverturn;
+    procedure LateClaimIsDecidedAtOnce;
+    procedure SettledClaimNeverReopens;
+    procedure ModeratorOfMemberDetection;
   end;
 
 implementation
@@ -66,8 +79,8 @@ var
   Lines, Stmts: TStringList;
   s: String;
   i, j, p: Integer;
-  aTables: array[0..5] of String = ('chatmembers','complaints','memberships',
-    'messages','reactions','users');
+  aTables: array[0..7] of String = ('chatmembers','complaints','memberships',
+    'messages','reactions','users','claims','verdicts');
 
   function FindSchemaFile: String;
   const
@@ -173,6 +186,18 @@ function TTestORMLive.NewORM: TBotORM;
 begin
   Result:=TBotORM.Create(FConf);
   Result.LogFileName:='test_orm.log';
+end;
+
+procedure TTestORMLive.SeedUser(aORM: TBotORM; aID: Int64; aRate: Integer);
+begin
+  { The whole entity is assigned: a row stored before must not leak its
+    appearance or spammer status into this one }
+  aORM.User.ID:=aID;
+  aORM.User.Name:='User '+aID.ToString;
+  aORM.User.Rate:=aRate;
+  aORM.User.Spammer:=_msUnknown;
+  aORM.User.Appearance:=0;
+  aORM.SaveUser(True);
 end;
 
 procedure TTestORMLive.SetUp;
@@ -507,6 +532,300 @@ begin
     AssertTrue('the rollback must find the author', ORM.GetUserByID(900001));
     AssertTrue('the rollback must clear the mark', ORM.User.Spammer=_msNotSpam);
   finally
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.ClaimFollowsTheLatestPress;
+var
+  ORM: TBotORM;
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  try
+    SeedUser(ORM, 7001, 3);
+    { The first press files the report, which waits for a verdict }
+    CheckEquals(Ord(scPending), Ord(ORM.SaveClaim('t0123456789ABCDEF', 7001, 8001, 0, 0, True)),
+      'the first spam press must be stored as pending');
+    CheckEquals(Ord(scUnchanged), Ord(ORM.SaveClaim('t0123456789ABCDEF', 7001, 8001, 0, 0, True)),
+      'the repeated spam press must change nothing');
+    { The opposite press on a pending report follows the latest press }
+    CheckEquals(Ord(scPending), Ord(ORM.SaveClaim('t0123456789ABCDEF', 7001, 8001, 0, 0, False)),
+      'the ham press must replace the pending direction');
+    AssertTrue('the stored report must be found', ORM.GetClaim('t0123456789ABCDEF', 7001));
+    CheckEquals(_msNotSpam, ORM.Claim.IsSpam, 'the latest press must be stored');
+    CheckEquals(_csPending, ORM.Claim.Status, 'a report without a verdict stays pending');
+    { A report is the claimant''s own: nobody else is found under it }
+    AssertFalse('another claimant must not be found under the report',
+      ORM.GetClaim('t0123456789ABCDEF', 7002));
+  finally
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.SpamVerdictSettlesClaims;
+var
+  ORM: TBotORM;
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  try
+    SeedUser(ORM, 7001, 3);
+    { 7002 has no row in users yet: his settlement creates it }
+    SeedUser(ORM, 7003, 3);
+    ORM.SaveClaim('t0123456789ABCDEF', 7001, 8001, 0, 0, True);
+    ORM.SaveClaim('t0123456789ABCDEF', 7002, 8001, 0, 0, True);
+    ORM.SaveClaim('t0123456789ABCDEF', 7003, 8001, 0, 0, False);
+    { The executor has no row either and must not get one: a verdict earns
+      nothing to the one passing it }
+    CheckEquals(Ord(voNew), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', True, 6001)),
+      'the first verdict must be reported as new');
+    AssertTrue('the first spam claimant must be found', ORM.GetUserByID(7001));
+    CheckEquals(4, ORM.User.Rate, 'a confirmed claim earns one point');
+    AssertTrue('the rowless spam claimant must get a row', ORM.GetUserByID(7002));
+    CheckEquals(1, ORM.User.Rate, 'a new claimant starts from zero and earns one point');
+    AssertTrue('the ham claimant must be found', ORM.GetUserByID(7003));
+    CheckEquals(-3, ORM.User.Rate, 'a refuted claim costs the penalty');
+    AssertTrue('the first spam claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7001));
+    CheckEquals(_csConfirmed, ORM.Claim.Status, 'the spam verdict must confirm a spam claim');
+    AssertTrue('the second spam claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7002));
+    CheckEquals(_csConfirmed, ORM.Claim.Status, 'the spam verdict must confirm the second spam claim');
+    AssertTrue('the ham claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7003));
+    CheckEquals(_csRefuted, ORM.Claim.Status, 'the spam verdict must refute a ham claim');
+    AssertFalse('the executor must get no users row', ORM.GetUserByID(6001));
+  finally
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.HamVerdictSettlesClaims;
+var
+  ORM: TBotORM;
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  try
+    SeedUser(ORM, 7001, 3);
+    { 7003 has no row in users yet: his settlement creates it }
+    SeedUser(ORM, 7002, 3);
+    ORM.SaveClaim('t0123456789ABCDEF', 7001, 8001, 0, 0, False);
+    ORM.SaveClaim('t0123456789ABCDEF', 7002, 8001, 0, 0, True);
+    ORM.SaveClaim('t0123456789ABCDEF', 7003, 8001, 0, 0, False);
+    CheckEquals(Ord(voNew), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', False, 6001)),
+      'the first verdict must be reported as new');
+    AssertTrue('the first ham claimant must be found', ORM.GetUserByID(7001));
+    CheckEquals(4, ORM.User.Rate, 'a confirmed claim earns one point');
+    AssertTrue('the spam claimant must be found', ORM.GetUserByID(7002));
+    CheckEquals(-3, ORM.User.Rate, 'a refuted claim costs the penalty');
+    AssertTrue('the rowless ham claimant must get a row', ORM.GetUserByID(7003));
+    CheckEquals(1, ORM.User.Rate, 'a new claimant starts from zero and earns one point');
+    AssertTrue('the first ham claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7001));
+    CheckEquals(_csConfirmed, ORM.Claim.Status, 'the ham verdict must confirm a ham claim');
+    AssertTrue('the spam claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7002));
+    CheckEquals(_csRefuted, ORM.Claim.Status, 'the ham verdict must refute a spam claim');
+    AssertTrue('the second ham claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7003));
+    CheckEquals(_csConfirmed, ORM.Claim.Status, 'the ham verdict must confirm the second ham claim');
+    AssertFalse('the executor must get no users row', ORM.GetUserByID(6001));
+  finally
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.VerdictTrainsAndSettlesOnce;
+var
+  ORM: TBotORM;
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  try
+    SeedUser(ORM, 7001, 3);
+    ORM.SaveClaim('t0123456789ABCDEF', 7001, 8001, 0, 0, True);
+    CheckEquals(Ord(voNew), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', True, 6001)),
+      'the first verdict must be reported as new');
+    AssertTrue('the claimant must be found', ORM.GetUserByID(7001));
+    CheckEquals(4, ORM.User.Rate, 'the first verdict settles the claim');
+    { The same verdict again, by another executor: nothing settles a second
+      time and the first executor stays on record }
+    CheckEquals(Ord(voDuplicate), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', True, 6002)),
+      'the same verdict must be reported as duplicate');
+    AssertTrue('the claimant must be found', ORM.GetUserByID(7001));
+    CheckEquals(4, ORM.User.Rate, 'a duplicate verdict must not settle again');
+    AssertTrue('the claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7001));
+    CheckEquals(_csConfirmed, ORM.Claim.Status, 'the settlement must stay as it was');
+    AssertTrue('the verdict must be found', ORM.FindVerdict('t0123456789ABCDEF'));
+    AssertTrue('a duplicate verdict must not replace the executor', ORM.Verdict.Executor=6001);
+    AssertFalse('a duplicate verdict must not get its executor a users row', ORM.GetUserByID(6002));
+  finally
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.OverturnReversesTheSettlement;
+var
+  ORM: TBotORM;
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  try
+    SeedUser(ORM, 7001, 3);
+    { 7002 has no row in users yet }
+    ORM.SaveClaim('t0123456789ABCDEF', 7001, 8001, 0, 0, True);
+    ORM.SaveClaim('t0123456789ABCDEF', 7002, 8001, 0, 0, False);
+    CheckEquals(Ord(voNew), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', True, 6001)),
+      'the spam verdict must be reported as new');
+    AssertTrue('the spam claimant must be found', ORM.GetUserByID(7001));
+    CheckEquals(4, ORM.User.Rate, 'the spam verdict rewards the spam claim');
+    AssertTrue('the ham claimant must be found', ORM.GetUserByID(7002));
+    CheckEquals(-6, ORM.User.Rate, 'the spam verdict penalizes the ham claim');
+    { The opposite verdict replaces the first one once and returns what the
+      first one handed out }
+    CheckEquals(Ord(voOverturn), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', False, 6002)),
+      'the opposite verdict must be reported as overturn');
+    AssertTrue('the verdict must be found', ORM.FindVerdict('t0123456789ABCDEF'));
+    AssertTrue('the overturned verdict must be marked as reviewed', ORM.Verdict.Overturned);
+    CheckEquals(_msNotSpam, ORM.Verdict.IsSpam, 'the ham verdict must be in force');
+    AssertTrue('the spam claimant must be found', ORM.GetUserByID(7001));
+    CheckEquals(3, ORM.User.Rate, 'the withdrawn confirmation must give its reward back');
+    AssertTrue('the ham claimant must be found', ORM.GetUserByID(7002));
+    CheckEquals(1, ORM.User.Rate, 'the confirmed claim must get the penalty and the reward');
+    AssertTrue('the spam claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7001));
+    CheckEquals(_csWithdrawn, ORM.Claim.Status, 'the first confirmation must be withdrawn');
+    AssertTrue('the ham claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7002));
+    CheckEquals(_csConfirmed, ORM.Claim.Status, 'the first refutation must turn into a confirmation');
+    { One review per content: the third verdict changes nothing }
+    CheckEquals(Ord(voFinal), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', True, 6003)),
+      'a third verdict must be reported as final');
+    AssertTrue('the spam claimant must be found', ORM.GetUserByID(7001));
+    CheckEquals(3, ORM.User.Rate, 'a final verdict must not move the ratings');
+    AssertTrue('the ham claimant must be found', ORM.GetUserByID(7002));
+    CheckEquals(1, ORM.User.Rate, 'a final verdict must not move the ratings');
+    AssertTrue('the verdict must be found', ORM.FindVerdict('t0123456789ABCDEF'));
+    CheckEquals(_msNotSpam, ORM.Verdict.IsSpam, 'the verdict in force must stay');
+    AssertTrue('the overturning executor must stay on record', ORM.Verdict.Executor=6002);
+  finally
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.VerdictIsFinalAfterOverturn;
+var
+  ORM: TBotORM;
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  try
+    CheckEquals(Ord(voNew), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', False, 6001)),
+      'the ham verdict must be reported as new');
+    CheckEquals(Ord(voOverturn), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', True, 6002)),
+      'the spam verdict must overturn the ham one');
+    { Whatever comes after the review, the verdict stays where the review
+      left it }
+    CheckEquals(Ord(voFinal), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', False, 6003)),
+      'the ham verdict after the review must be reported as final');
+    CheckEquals(Ord(voFinal), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', True, 6004)),
+      'the spam verdict after the review must be reported as final too');
+    AssertTrue('the verdict must be found', ORM.FindVerdict('t0123456789ABCDEF'));
+    CheckEquals(_msSpam, ORM.Verdict.IsSpam, 'the spam verdict must stay in force');
+    AssertTrue('the verdict must be marked as reviewed', ORM.Verdict.Overturned);
+    AssertTrue('the overturning executor must stay on record', ORM.Verdict.Executor=6002);
+  finally
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.LateClaimIsDecidedAtOnce;
+var
+  ORM: TBotORM;
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  try
+    SeedUser(ORM, 7001, 3);
+    SeedUser(ORM, 7002, 3);
+    { The verdict comes first, with nobody waiting for it }
+    CheckEquals(Ord(voNew), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', False, 6001)),
+      'the ham verdict must be reported as new');
+    { A report filed afterwards is decided on the spot }
+    CheckEquals(Ord(scSettled), Ord(ORM.SaveClaim('t0123456789ABCDEF', 7001, 8001, 0, 0, True)),
+      'a spam report on a ham verdict must be settled at once');
+    AssertTrue('the spam claimant must be found', ORM.GetUserByID(7001));
+    CheckEquals(-3, ORM.User.Rate, 'the late spam report must cost the penalty');
+    AssertTrue('the spam claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7001));
+    CheckEquals(_csRefuted, ORM.Claim.Status, 'the late spam report must be stored refuted');
+    CheckEquals(Ord(scSettled), Ord(ORM.SaveClaim('t0123456789ABCDEF', 7002, 8001, 0, 0, False)),
+      'a ham report on a ham verdict must be settled at once');
+    AssertTrue('the ham claimant must be found', ORM.GetUserByID(7002));
+    CheckEquals(4, ORM.User.Rate, 'the late ham report must earn the reward');
+    AssertTrue('the ham claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7002));
+    CheckEquals(_csConfirmed, ORM.Claim.Status, 'the late ham report must be stored confirmed');
+  finally
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.SettledClaimNeverReopens;
+var
+  ORM: TBotORM;
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  try
+    SeedUser(ORM, 7001, 3);
+    ORM.SaveClaim('t0123456789ABCDEF', 7001, 8001, 0, 0, True);
+    CheckEquals(Ord(voNew), Ord(ORM.ApplyVerdict('t0123456789ABCDEF', True, 6001)),
+      'the spam verdict must be reported as new');
+    AssertTrue('the claimant must be found', ORM.GetUserByID(7001));
+    CheckEquals(4, ORM.User.Rate, 'the verdict settles the claim');
+    { A settled report is closed: neither the same nor the opposite press
+      reopens it }
+    CheckEquals(Ord(scUnchanged), Ord(ORM.SaveClaim('t0123456789ABCDEF', 7001, 8001, 0, 0, True)),
+      'a settled report must not be filed again');
+    CheckEquals(Ord(scUnchanged), Ord(ORM.SaveClaim('t0123456789ABCDEF', 7001, 8001, 0, 0, False)),
+      'the opposite press must not reopen a settled report');
+    AssertTrue('the claim must be found', ORM.GetClaim('t0123456789ABCDEF', 7001));
+    CheckEquals(_csConfirmed, ORM.Claim.Status, 'the settlement must stay');
+    CheckEquals(_msSpam, ORM.Claim.IsSpam, 'the stored direction must stay');
+    AssertTrue('the claimant must be found', ORM.GetUserByID(7001));
+    CheckEquals(4, ORM.User.Rate, 'the rating must not move again');
+  finally
+    ORM.Free;
+  end;
+end;
+
+procedure TTestORMLive.ModeratorOfMemberDetection;
+var
+  ORM: TBotORM;
+  aUsers: TInt64List;
+begin
+  if not Enabled then Exit;
+  ORM:=NewORM;
+  aUsers:=TInt64List.Create;
+  try
+    aUsers.Add(6001);
+    ORM.AddChatMembers(-100600, True, aUsers);
+    aUsers.Clear;
+    aUsers.Add(6002);
+    ORM.AddChatMembers(-100600, False, aUsers);
+    { Until the bot has seen the author join a chat, no moderator is tied
+      to him }
+    AssertFalse('a moderator does not judge a stranger',
+      ORM.IsModeratorOfMember(6001, 8001));
+    ORM.SaveMembershipAppearance(-100600, 8001);
+    AssertTrue('the moderator of a chat the author was seen joining judges him',
+      ORM.IsModeratorOfMember(6001, 8001));
+    { The shared chat alone hands out no verdict right }
+    AssertFalse('an ordinary member of that chat does not judge him',
+      ORM.IsModeratorOfMember(6002, 8001));
+    { Nor does a moderator of a chat the author never joined }
+    aUsers.Clear;
+    aUsers.Add(6003);
+    ORM.AddChatMembers(-100601, True, aUsers);
+    AssertFalse('the moderator of another chat does not judge him',
+      ORM.IsModeratorOfMember(6003, 8001));
+    AssertFalse('no moderator id', ORM.IsModeratorOfMember(0, 8001));
+    AssertFalse('no author id', ORM.IsModeratorOfMember(6001, 0));
+  finally
+    aUsers.Free;
     ORM.Free;
   end;
 end;

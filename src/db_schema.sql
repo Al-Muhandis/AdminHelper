@@ -56,3 +56,24 @@ CREATE TABLE IF NOT EXISTS `users` (
   `spammer` int NOT NULL,
   PRIMARY KEY (`id`)
 );
+
+CREATE TABLE IF NOT EXISTS `claims` (
+  `ckey` varchar(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `claimant` bigint NOT NULL,
+  `author` bigint NOT NULL DEFAULT 0,
+  `chat` bigint NOT NULL DEFAULT 0,
+  `message` int NOT NULL DEFAULT 0,
+  `isspam` int NOT NULL,
+  `status` int NOT NULL,
+  `createdat` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`ckey`,`claimant`)
+);
+
+CREATE TABLE IF NOT EXISTS `verdicts` (
+  `ckey` varchar(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `isspam` int NOT NULL,
+  `executor` bigint NOT NULL,
+  `overturned` tinyint(1) NOT NULL DEFAULT 0,
+  `createdat` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`ckey`)
+);
