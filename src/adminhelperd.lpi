@@ -23,7 +23,7 @@
       <AutoIncrementBuild Value="True"/>
       <MinorVersionNr Value="1"/>
       <RevisionNr Value="4"/>
-      <BuildNr Value="25"/>
+      <BuildNr Value="26"/>
     </VersionInfo>
     <BuildModes Count="4" Active="Linux">
       <Item1 Name="Default" Default="True"/>
@@ -192,7 +192,7 @@
         <MinVersion Release="10" Valid="True"/>
       </Item8>
     </RequiredPackages>
-    <Units Count="16">
+    <Units Count="10">
       <Unit0>
         <Filename Value="adminhelperd.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -280,96 +280,12 @@
         <UsageCount Value="200"/>
         <Loaded Value="True"/>
       </Unit9>
-      <Unit10>
-        <Filename Value="..\tests\unit\test.telegram_routes.pas"/>
-        <EditorIndex Value="5"/>
-        <TopLine Value="149"/>
-        <CursorPos X="5" Y="172"/>
-        <UsageCount Value="35"/>
-        <Loaded Value="True"/>
-      </Unit10>
-      <Unit11>
-        <Filename Value="..\tests\unit\test.telegram_forward.pas"/>
-        <EditorIndex Value="1"/>
-        <TopLine Value="214"/>
-        <CursorPos X="85" Y="238"/>
-        <UsageCount Value="35"/>
-        <Loaded Value="True"/>
-      </Unit11>
-      <Unit12>
-        <Filename Value="..\tests\unit\test_runner.lpr"/>
-        <EditorIndex Value="3"/>
-        <CursorPos X="4" Y="9"/>
-        <UsageCount Value="35"/>
-        <Loaded Value="True"/>
-      </Unit12>
-      <Unit13>
-        <Filename Value="..\tests\integration\test.orm_live.pas"/>
-        <EditorIndex Value="4"/>
-        <TopLine Value="489"/>
-        <CursorPos X="5" Y="512"/>
-        <UsageCount Value="35"/>
-        <Loaded Value="True"/>
-      </Unit13>
-      <Unit14>
-        <Filename Value="adminhelperd.lpi"/>
-        <EditorIndex Value="2"/>
-        <TopLine Value="3"/>
-        <CursorPos X="28" Y="26"/>
-        <UsageCount Value="35"/>
-        <Loaded Value="True"/>
-        <DefaultSyntaxHighlighter Value="XML"/>
-      </Unit14>
-      <Unit15>
-        <Filename Value="C:\laz-4.8\fpcsrc\rtl\linux\sysosh.inc"/>
-        <EditorIndex Value="-1"/>
-        <TopLine Value="16"/>
-        <CursorPos X="27" Y="28"/>
-        <UsageCount Value="10"/>
-      </Unit15>
     </Units>
     <OtherDefines Count="2">
       <Define0 Value="UseCThreads"/>
       <Define1 Value="SynapseHTTP"/>
     </OtherDefines>
-    <JumpHistory Count="9" HistoryIndex="8">
-      <Position1>
-        <Filename Value="actionadminhelper.pas"/>
-        <Caret Line="818" Column="7" TopLine="795"/>
-      </Position1>
-      <Position2>
-        <Filename Value="actionadminhelper.pas"/>
-        <Caret Line="858" Column="13" TopLine="842"/>
-      </Position2>
-      <Position3>
-        <Filename Value="actionadminhelper.pas"/>
-        <Caret Line="762" Column="6" TopLine="762"/>
-      </Position3>
-      <Position4>
-        <Filename Value="adminhelperd.lpi"/>
-        <Caret Line="26" Column="28" TopLine="3"/>
-      </Position4>
-      <Position5>
-        <Filename Value="adminhelper_orm.pas"/>
-        <Caret Line="1510" Column="12" TopLine="1487"/>
-      </Position5>
-      <Position6>
-        <Filename Value="adminhelper_orm.pas"/>
-        <Caret Line="1314" Column="3" TopLine="1300"/>
-      </Position6>
-      <Position7>
-        <Filename Value="adminhelper_orm.pas"/>
-        <Caret Line="1305" TopLine="1293"/>
-      </Position7>
-      <Position8>
-        <Filename Value="actionadminhelper.pas"/>
-        <Caret Line="1539" Column="30" TopLine="1522"/>
-      </Position8>
-      <Position9>
-        <Filename Value="actionadminhelper.pas"/>
-        <Caret Line="123" Column="40" TopLine="111"/>
-      </Position9>
-    </JumpHistory>
+    <JumpHistory HistoryIndex="-1"/>
   </ProjectOptions>
   <CompilerOptions>
     <Version Value="11"/>
