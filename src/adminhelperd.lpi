@@ -23,7 +23,7 @@
       <AutoIncrementBuild Value="True"/>
       <MinorVersionNr Value="1"/>
       <RevisionNr Value="4"/>
-      <BuildNr Value="26"/>
+      <BuildNr Value="27"/>
     </VersionInfo>
     <BuildModes Count="4" Active="Linux">
       <Item1 Name="Default" Default="True"/>
@@ -205,15 +205,14 @@
         <Filename Value="adminhelper_orm.pas"/>
         <IsPartOfProject Value="True"/>
         <EditorIndex Value="11"/>
-        <TopLine Value="1293"/>
-        <CursorPos Y="1305"/>
+        <TopLine Value="745"/>
+        <CursorPos X="36" Y="768"/>
         <UsageCount Value="241"/>
         <Loaded Value="True"/>
       </Unit1>
       <Unit2>
         <Filename Value="actionadminhelper.pas"/>
         <IsPartOfProject Value="True"/>
-        <IsVisibleTab Value="True"/>
         <TopLine Value="111"/>
         <CursorPos X="37" Y="123"/>
         <UsageCount Value="257"/>
@@ -249,8 +248,8 @@
         <Filename Value="spamfilter_worker.pas"/>
         <IsPartOfProject Value="True"/>
         <EditorIndex Value="8"/>
-        <TopLine Value="118"/>
-        <CursorPos X="3" Y="122"/>
+        <TopLine Value="236"/>
+        <CursorPos X="60" Y="219"/>
         <UsageCount Value="213"/>
         <Loaded Value="True"/>
       </Unit6>

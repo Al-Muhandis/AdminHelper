@@ -716,22 +716,51 @@ begin
 end;
 
 procedure TBotORM.RunWrite(aProc: TdTransactionProc);
+var
+  aOwned: Boolean;
+
+  procedure RollbackIfOwned;
+  begin
+    if aOwned and Con.InTransaction then
+      Con.Rollback;
+  end;
+
 begin
+  { The unit owns its transaction: StartTransaction adopts the implicit one
+    a preceding read may have started (or opens a fresh one), Commit closes
+    what this unit wrote. A nested unit joins the outer scope: Explicit is
+    already True, so it neither starts nor commits }
+  aOwned:=not Con.ExplicitTransaction;
+  if aOwned then
+    Con.StartTransaction;
   try
-    Con.RunInTransaction(aProc);
+    aProc;
+    if aOwned then
+      Con.Commit;
   except
-    on E: ESQLDatabaseError do
+    on E: Exception do
     begin
-      if not CheckDisconnectErr(E.Message) then
+      RollbackIfOwned;
+      { Only the unit that owns the transaction retries after a transient
+        disconnect: a nested write lets its outer unit reconnect and replay
+        as a whole }
+      if not (aOwned and (E is ESQLDatabaseError) and CheckDisconnectErr(E.Message)) then
         raise;
-      { Transient disconnect: the transaction died with the connection.
-        Reconnect and run the whole unit once more, the way the read paths
-        retry their single statements }
       Con.Logger.Log(ltCustom,
         'RunWrite. Warning: the error occurred during connection. Try reconnecting again');
       Con.Connected:=False;
       Con.Connected:=True;
-      Con.RunInTransaction(aProc);
+      aOwned:=not Con.ExplicitTransaction;
+      if aOwned then
+        Con.StartTransaction;
+      try
+        aProc;
+        if aOwned then
+          Con.Commit;
+      except
+        RollbackIfOwned;
+        raise;
+      end;
     end;
   end;
 end;
