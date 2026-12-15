@@ -1302,16 +1302,8 @@ begin
 end;
 
 procedure TBotORM.SettleClaims(const aKey: String; aVerdictIsSpam, aOverturn: Boolean);
-var
-  aClaims: TopfClaims.TEntities;
-  aClaim: TClaim;
-  aClaimants, aDeltas: TInt64List;
-  aStatuses: TIntList;
-  aCrit: TdCriteria;
-  aDelta, aNewStatus, i: Integer;
-  aIsNew: Boolean;
 begin
-FSettleKey:=aKey;
+  FSettleKey:=aKey;
   FSettleIsSpam:=aVerdictIsSpam;
   FSettleOverturn:=aOverturn;
   RunWrite(@DoSettleClaims);
