@@ -5,7 +5,7 @@ unit adminhelper_orm;
 interface
 
 uses
-  dSQLdbBroker, SysUtils, classes, fgl, brk_tg_config, adminhelper_conf
+  dSQLdbBroker, dOpf, SysUtils, classes, fgl, brk_tg_config, adminhelper_conf
   ;
 
 type
@@ -373,7 +373,7 @@ function CheckDuplicateKeyErr(const aErrMessage: string): Boolean;
 implementation
 
 uses
-  dOpf, DateUtils, SQLDB, mysql80dyn, global
+  DateUtils, SQLDB, mysql80dyn, global, dSqlBuilder
   ;
 
 var
@@ -699,14 +699,23 @@ begin
 end;
 
 procedure TBotORM.AddComplaint(aComplainant, aInspectedChat: Int64; aInspectedMessage: Integer);
+var
+  aCrit: TdCriteria;
 begin
   with opComplaints do
   begin
     Entity.Chat:=       aInspectedChat;
     Entity.Message:=    aInspectedMessage;
     Entity.Complainant:=aComplainant;
-    if Find('chat=:chat AND message=:message AND complainant=:complainant') then
-      Exit;
+    aCrit:=TdCriteria.Create;
+    try
+      aCrit.Eq('chat', aInspectedChat).Eq('message', aInspectedMessage).
+        Eq('complainant', aComplainant);
+      if Find(aCrit) then
+        Exit;
+    finally
+      aCrit.Free;
+    end;
     Entity.CreatedAt:=DateTimeToUnix(Now, False);
     Add(True);
     Apply;
@@ -921,14 +930,15 @@ procedure TBotORM.UpdateRatings(aChatID: Int64; aMsgID: LongInt; aIsSpam: Boolea
 var
   aComplaints: TopfComplaints.TEntities;
   aComplaint: TComplaint;
+  aCrit: TdCriteria;
   aRate: Integer;
   aIsNew: Boolean;
 begin
-  opComplaints.Entity.Chat:=   aChatId;
-  opComplaints.Entity.Message:=aMsgID;
   aComplaints:=TopfComplaints.TEntities.Create();
+  aCrit:=TdCriteria.Create;
   try
-    if opComplaints.Find(aComplaints, 'chat=:chat AND message=:message') then
+    aCrit.Eq('chat', aChatID).Eq('message', aMsgID);
+    if opComplaints.Find(aComplaints, aCrit) then
       for aComplaint in aComplaints do
       begin
         aIsNew:=not GetUserByID(aComplaint.Complainant);
@@ -954,6 +964,7 @@ begin
         SaveUser(aIsNew);
       end;
   finally
+    aCrit.Free;
     aComplaints.Free;
   end;
 end;
@@ -1009,14 +1020,16 @@ function TBotORM.IsModeratorOfMember(aUser, aMember: Int64): Boolean;
 var
   aChats: TopfMemberships.TEntities;
   aMembership: TMembership;
+  aCrit: TdCriteria;
 begin
   Result:=False;
   if (aUser=0) or (aMember=0) then
     Exit;
   aChats:=TopfMemberships.TEntities.Create;
+  aCrit:=TdCriteria.Create;
   try
-    opMemberships.Entity.User:=aMember;
-    if not opMemberships.Find(aChats, 'user=:user') then
+    aCrit.Eq('user', aMember);
+    if not opMemberships.Find(aChats, aCrit) then
       Exit;
     { IsModerator reads another table, so the membership list stays valid
       while it is walked }
@@ -1024,6 +1037,7 @@ begin
       if IsModerator(aMembership.Chat, aUser) then
         Exit(True);
   finally
+    aCrit.Free;
     aChats.Free;
   end;
 end;
@@ -1109,6 +1123,7 @@ var
   aClaim: TClaim;
   aClaimants, aDeltas: TInt64List;
   aStatuses: TIntList;
+  aCrit: TdCriteria;
   aDelta, aNewStatus, i: Integer;
   aIsNew: Boolean;
 begin
@@ -1116,11 +1131,13 @@ begin
   aDeltas:=TInt64List.Create;
   aStatuses:=TIntList.Create;
   aClaims:=TopfClaims.TEntities.Create;
+  aCrit:=TdCriteria.Create;
   try
     { The rows are collected before any entity reuse: walking TEntities while
       the shared ORM entity is repositioned corrupts the walk }
-    opClaims.Entity.CKey:=aKey;
-    if opClaims.Find(aClaims, 'ckey=:ckey') then
+    aCrit.Eq('ckey', aKey);
+    opClaims.Find(aClaims, aCrit);
+    if aClaims.Count>0 then
       for aClaim in aClaims do
       begin
         aDelta:=0;
@@ -1179,6 +1196,7 @@ begin
     if aClaimants.Count>0 then
       opClaims.Apply;
   finally
+    aCrit.Free;
     aClaims.Free;
     aStatuses.Free;
     aDeltas.Free;
@@ -1277,9 +1295,16 @@ begin
 end;
 
 procedure TBotORM.GetModeratorsByChat(aChat: Int64; aModerators: TopfChatMembers.TEntities);
+var
+  aCrit: TdCriteria;
 begin
-  opChatMembers.Entity.Chat:=aChat;
-  opChatMembers.Find(aModerators, 'chat=:chat');
+  aCrit:=TdCriteria.Create;
+  try
+    aCrit.Eq('chat', aChat);
+    opChatMembers.Find(aModerators, aCrit);
+  finally
+    aCrit.Free;
+  end;
 end;
 
 { Moderators marked as unreachable by a previous notification attempt }
@@ -1287,15 +1312,18 @@ procedure TBotORM.GetUndeliverableModerators(aChat: Int64; aUsers: TInt64List);
 var
   aModerators: TopfChatMembers.TEntities;
   aChatMember: TChatMember;
+  aCrit: TdCriteria;
 begin
   aModerators:=TopfChatMembers.TEntities.Create;
+  aCrit:=TdCriteria.Create;
   try
-    opChatMembers.Entity.Chat:=aChat;
-    if opChatMembers.Find(aModerators, 'chat=:chat') then
-      for aChatMember in aModerators do
-        if aChatMember.Moderator and not aChatMember.NotifyOk then
-          aUsers.Add(aChatMember.User);
+    aCrit.Eq('chat', aChat);
+    opChatMembers.Find(aModerators, aCrit);
+    for aChatMember in aModerators do
+      if aChatMember.Moderator and not aChatMember.NotifyOk then
+        aUsers.Add(aChatMember.User);
   finally
+    aCrit.Free;
     aModerators.Free;
   end;
 end;
@@ -1312,9 +1340,16 @@ begin
 end;
 
 procedure TBotORM.GetModeratedChats(aUser: Int64; aChats: TopfChatMembers.TEntities);
+var
+  aCrit: TdCriteria;
 begin
-  opChatMembers.Entity.User:=aUser;
-  opChatMembers.Find(aChats, 'user=:user');
+  aCrit:=TdCriteria.Create;
+  try
+    aCrit.Eq('user', aUser);
+    opChatMembers.Find(aChats, aCrit);
+  finally
+    aCrit.Free;
+  end;
 end;
 
 procedure TBotORM.SetUserNotify(aChat, aUser: Int64; aOn: Boolean);
@@ -1351,12 +1386,15 @@ var
   aStale: TInt64List;
   aChatMember: TChatMember;
   aChat: Int64;
+  aCrit: TdCriteria;
 begin
   aChats:=TopfChatMembers.TEntities.Create;
   aStale:=TInt64List.Create;
+  aCrit:=TdCriteria.Create;
   try
-    opChatMembers.Entity.User:=aUser;
-    if not opChatMembers.Find(aChats, 'user=:user') then
+    aCrit.Eq('user', aUser);
+    opChatMembers.Find(aChats, aCrit);
+    if aChats.Count=0 then
       Exit;
     for aChatMember in aChats do
       if not aChatMember.NotifyOk then
@@ -1374,6 +1412,7 @@ begin
     if aStale.Count>0 then
       opChatMembers.Apply;
   finally
+    aCrit.Free;
     aStale.Free;
     aChats.Free;
   end;
