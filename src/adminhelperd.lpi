@@ -23,7 +23,7 @@
       <AutoIncrementBuild Value="True"/>
       <MinorVersionNr Value="1"/>
       <RevisionNr Value="4"/>
-      <BuildNr Value="24"/>
+      <BuildNr Value="25"/>
     </VersionInfo>
     <BuildModes Count="4" Active="Linux">
       <Item1 Name="Default" Default="True"/>
@@ -192,7 +192,7 @@
         <MinVersion Release="10" Valid="True"/>
       </Item8>
     </RequiredPackages>
-    <Units Count="15">
+    <Units Count="16">
       <Unit0>
         <Filename Value="adminhelperd.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -204,18 +204,18 @@
       <Unit1>
         <Filename Value="adminhelper_orm.pas"/>
         <IsPartOfProject Value="True"/>
-        <IsVisibleTab Value="True"/>
         <EditorIndex Value="11"/>
-        <TopLine Value="1487"/>
-        <CursorPos X="12" Y="1510"/>
+        <TopLine Value="1293"/>
+        <CursorPos Y="1305"/>
         <UsageCount Value="241"/>
         <Loaded Value="True"/>
       </Unit1>
       <Unit2>
         <Filename Value="actionadminhelper.pas"/>
         <IsPartOfProject Value="True"/>
-        <TopLine Value="1087"/>
-        <CursorPos X="30" Y="1087"/>
+        <IsVisibleTab Value="True"/>
+        <TopLine Value="111"/>
+        <CursorPos X="37" Y="123"/>
         <UsageCount Value="257"/>
         <Loaded Value="True"/>
       </Unit2>
@@ -291,7 +291,7 @@
       <Unit11>
         <Filename Value="..\tests\unit\test.telegram_forward.pas"/>
         <EditorIndex Value="1"/>
-        <TopLine Value="215"/>
+        <TopLine Value="214"/>
         <CursorPos X="85" Y="238"/>
         <UsageCount Value="35"/>
         <Loaded Value="True"/>
@@ -320,12 +320,19 @@
         <Loaded Value="True"/>
         <DefaultSyntaxHighlighter Value="XML"/>
       </Unit14>
+      <Unit15>
+        <Filename Value="C:\laz-4.8\fpcsrc\rtl\linux\sysosh.inc"/>
+        <EditorIndex Value="-1"/>
+        <TopLine Value="16"/>
+        <CursorPos X="27" Y="28"/>
+        <UsageCount Value="10"/>
+      </Unit15>
     </Units>
     <OtherDefines Count="2">
       <Define0 Value="UseCThreads"/>
       <Define1 Value="SynapseHTTP"/>
     </OtherDefines>
-    <JumpHistory Count="4" HistoryIndex="3">
+    <JumpHistory Count="9" HistoryIndex="8">
       <Position1>
         <Filename Value="actionadminhelper.pas"/>
         <Caret Line="818" Column="7" TopLine="795"/>
@@ -342,6 +349,26 @@
         <Filename Value="adminhelperd.lpi"/>
         <Caret Line="26" Column="28" TopLine="3"/>
       </Position4>
+      <Position5>
+        <Filename Value="adminhelper_orm.pas"/>
+        <Caret Line="1510" Column="12" TopLine="1487"/>
+      </Position5>
+      <Position6>
+        <Filename Value="adminhelper_orm.pas"/>
+        <Caret Line="1314" Column="3" TopLine="1300"/>
+      </Position6>
+      <Position7>
+        <Filename Value="adminhelper_orm.pas"/>
+        <Caret Line="1305" TopLine="1293"/>
+      </Position7>
+      <Position8>
+        <Filename Value="actionadminhelper.pas"/>
+        <Caret Line="1539" Column="30" TopLine="1522"/>
+      </Position8>
+      <Position9>
+        <Filename Value="actionadminhelper.pas"/>
+        <Caret Line="123" Column="40" TopLine="111"/>
+      </Position9>
     </JumpHistory>
   </ProjectOptions>
   <CompilerOptions>
