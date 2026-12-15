@@ -246,6 +246,23 @@ type
     FopReactions: TopfReactions;
     FopUsers: TopfBotUsers;
     FopVerdicts: TopfVerdicts;
+    { dOPF 4.0 strict transactions: every write runs as one explicit unit of
+      work through RunWrite (RunInTransaction: commit on success, rollback
+      and re-raise on failure, a transient disconnect reconnects and retries
+      the whole unit once). The parameterless inner methods carry their
+      arguments through these fields, the way the shared entities carry
+      row state }
+    FEntityInsertMode: Boolean;  { Add (True) or Modify for the save twins }
+    FBatchChat: Int64;           { AddChatMembers arguments }
+    FBatchModerator: Boolean;
+    FBatchUsers: TInt64List;
+    FClearList: TopfChatMembers.TEntities;  { ClearModeratorsForChat }
+    FStaleChats: TInt64List;     { ResetNotifyErrors }
+    FResetUser: Int64;
+    FVerdictIsInsert: Boolean;   { ApplyVerdict arguments }
+    FSettleKey: String;          { SettleClaims arguments }
+    FSettleIsSpam: Boolean;
+    FSettleOverturn: Boolean;
     procedure AddChatMember(aChat, aUser: Int64; aModerator: Boolean); // Without Apply table
     function Con: TdSQLdbConnector;
     class procedure CreateDB({%H-}aConnection: TdSQLdbConnector);
@@ -266,6 +283,19 @@ type
       it and moves the claimants' ratings accordingly; aOverturn reverses the
       settlements the first verdict made before it settles what is pending }
     procedure SettleClaims(const aKey: String; aVerdictIsSpam, aOverturn: Boolean);
+    procedure RunWrite(aProc: TdTransactionProc);
+    procedure DoAddChatMembers;
+    procedure DoAddComplaint;
+    procedure DoClearModerators;
+    procedure DoSaveMessage;
+    procedure DoSaveReaction;
+    procedure DoSaveUser;
+    procedure DoModifyChatMember;
+    procedure DoResetNotifyErrors;
+    procedure DoAddMembership;
+    procedure DoSaveClaim;
+    procedure DoApplyVerdictAndSettle;
+    procedure DoSettleClaims;
   protected
     property opMessages: TopfMessages read GetopMessages;
     property opReactions: TopfReactions read GetopReactions;
@@ -519,6 +549,8 @@ begin
     FopClaims:=TopfClaims.Create(Con, 'claims');
     FopClaims.Table.PrimaryKeys.DelimitedText:='ckey,claimant';
     FopClaims.FieldQuote:='`';
+    { The entity string properties carry UTF-8 on any system code page }
+    FopClaims.UseUtf8:=True;
   end;
   Result:=FopClaims;
 end;
@@ -530,6 +562,7 @@ begin
     FopVerdicts:=TopfVerdicts.Create(Con, 'verdicts');
     FopVerdicts.Table.PrimaryKeys.DelimitedText:='ckey';
     FopVerdicts.FieldQuote:='`';
+    FopVerdicts.UseUtf8:=True;
   end;
   Result:=FopVerdicts;
 end;
@@ -551,6 +584,7 @@ begin
     FopUsers:=TopfBotUsers.Create(Con, 'users');
     FopUsers.Table.PrimaryKeys.Text:='id';
     FopUsers.FieldQuote:='`';
+    FopUsers.UseUtf8:=True;
   end;
   Result:=FopUsers;
 end;
@@ -567,6 +601,7 @@ begin
     FopMessages:=TopfMessages.Create(Con, 'messages');
     FopMessages.Table.PrimaryKeys.DelimitedText:='chat,message';
     FopMessages.FieldQuote:='`';
+    FopMessages.UseUtf8:=True;
   end;
   Result:=FopMessages;
 end;
@@ -578,6 +613,7 @@ begin
     FopReactions:=TopfReactions.Create(Con, 'reactions');
     FopReactions.Table.PrimaryKeys.DelimitedText:='chat,user';
     FopReactions.FieldQuote:='`';
+    FopReactions.UseUtf8:=True;
   end;
   Result:=FopReactions;
 end;
@@ -589,6 +625,7 @@ begin
     FopComplaints:=TopfComplaints.Create(Con, 'complaints');
     FopComplaints.Table.PrimaryKeys.DelimitedText:='id';
     FopComplaints.FieldQuote:='`';
+    FopComplaints.UseUtf8:=True;
   end;
   Result:=FopComplaints;
 end;
@@ -605,6 +642,7 @@ begin
     FopChatMembers:=TopfChatMembers.Create(Con, 'chatmembers');
     FopChatMembers.Table.PrimaryKeys.DelimitedText:='chat,user';
     FopChatMembers.FieldQuote:='`';
+    FopChatMembers.UseUtf8:=True;
   end;
   Result:=FopChatMembers;
 end;
@@ -616,6 +654,7 @@ begin
     FopMemberships:=TopfMemberships.Create(Con, 'memberships');
     FopMemberships.Table.PrimaryKeys.DelimitedText:='chat,user';
     FopMemberships.FieldQuote:='`';
+    FopMemberships.UseUtf8:=True;
   end;
   Result:=FopMemberships;
 end;
@@ -676,6 +715,222 @@ begin
   { #todo : Create tables }
 end;
 
+procedure TBotORM.RunWrite(aProc: TdTransactionProc);
+begin
+  try
+    Con.RunInTransaction(aProc);
+  except
+    on E: ESQLDatabaseError do
+    begin
+      if not CheckDisconnectErr(E.Message) then
+        raise;
+      { Transient disconnect: the transaction died with the connection.
+        Reconnect and run the whole unit once more, the way the read paths
+        retry their single statements }
+      Con.Logger.Log(ltCustom,
+        'RunWrite. Warning: the error occurred during connection. Try reconnecting again');
+      Con.Connected:=False;
+      Con.Connected:=True;
+      Con.RunInTransaction(aProc);
+    end;
+  end;
+end;
+
+procedure TBotORM.DoAddChatMembers;
+var
+  aUserID: Int64;
+begin
+  for aUserID in FBatchUsers do
+    AddChatMember(FBatchChat, aUserID, FBatchModerator);
+end;
+
+procedure TBotORM.DoAddComplaint;
+begin
+  opComplaints.Add(True);
+end;
+
+procedure TBotORM.DoClearModerators;
+var
+  aChatMember: TChatMember;
+begin
+  for aChatMember in FClearList do
+    opChatMembers.Remove(aChatMember);
+end;
+
+{ The insert of a row whose key a concurrent webhook delivery has just
+  taken turns into the update of that row; a lost connection is RunWrite's
+  to retry }
+procedure TBotORM.DoSaveMessage;
+begin
+  if FEntityInsertMode then
+    try
+      opMessages.Add(False)
+    except
+      on E: ESQLDatabaseError do
+        if CheckDuplicateKeyErr(E.Message) then
+          opMessages.Modify(False)
+        else
+          raise;
+    end
+  else
+    opMessages.Modify(False);
+end;
+
+procedure TBotORM.DoSaveReaction;
+begin
+  if FEntityInsertMode then
+    try
+      opReactions.Add(False)
+    except
+      on E: ESQLDatabaseError do
+        if CheckDuplicateKeyErr(E.Message) then
+          opReactions.Modify(False)
+        else
+          raise;
+    end
+  else
+    opReactions.Modify(False);
+end;
+
+procedure TBotORM.DoSaveUser;
+begin
+  if FEntityInsertMode then
+    opUsers.Add(False)
+  else
+    opUsers.Modify(False);
+end;
+
+procedure TBotORM.DoModifyChatMember;
+begin
+  opChatMembers.Modify(False);
+end;
+
+procedure TBotORM.DoResetNotifyErrors;
+var
+  aChat: Int64;
+begin
+  for aChat in FStaleChats do
+  begin
+    opChatMembers.Entity.Chat:=aChat;
+    opChatMembers.Entity.User:=FResetUser;
+    if opChatMembers.Get() then
+    begin
+      opChatMembers.Entity.NotifyOk:=True;
+      opChatMembers.Modify(False);
+    end;
+  end;
+end;
+
+procedure TBotORM.DoAddMembership;
+begin
+  opMemberships.Add(False);
+end;
+
+procedure TBotORM.DoSaveClaim;
+begin
+  if FEntityInsertMode then
+    opClaims.Add(False)
+  else
+    opClaims.Modify(False);
+end;
+
+{ The verdict write and the settlement of its claims hold one transaction:
+  a crash between them can no longer leave a verdict whose claims stayed
+  pending }
+procedure TBotORM.DoApplyVerdictAndSettle;
+begin
+  if FVerdictIsInsert then
+    opVerdicts.Add(False)
+  else
+    opVerdicts.Modify(False);
+  SettleClaims(FSettleKey, FSettleIsSpam, FSettleOverturn);
+end;
+
+procedure TBotORM.DoSettleClaims;
+var
+  aClaims: TopfClaims.TEntities;
+  aClaim: TClaim;
+  aClaimants, aDeltas: TInt64List;
+  aStatuses: TIntList;
+  aCrit: TdCriteria;
+  aDelta, aNewStatus, i: Integer;
+  aIsNew: Boolean;
+begin
+  aClaimants:=TInt64List.Create;
+  aDeltas:=TInt64List.Create;
+  aStatuses:=TIntList.Create;
+  aClaims:=TopfClaims.TEntities.Create;
+  aCrit:=TdCriteria.Create;
+  try
+    { The rows are collected before any entity reuse: walking TEntities while
+      the shared ORM entity is repositioned corrupts the walk }
+    aCrit.Eq('ckey', FSettleKey);
+    opClaims.Find(aClaims, aCrit);
+    if aClaims.Count>0 then
+      for aClaim in aClaims do
+      begin
+        aDelta:=0;
+        aNewStatus:=aClaim.Status;
+        if aClaim.Status=_csPending then
+        begin
+          { The verdict rewards the reports pointing its way and penalizes
+            the others, like a moderator verdict does to /spam complaints }
+          if (aClaim.IsSpam=_msSpam)=FSettleIsSpam then
+          begin
+            aNewStatus:=_csConfirmed;
+            aDelta:=1;
+          end
+          else begin
+            aNewStatus:=_csRefuted;
+            aDelta:=-_Penalty;
+          end;
+        end
+        else if FSettleOverturn then
+          if aClaim.Status=_csConfirmed then
+          begin
+            { The first verdict is taken back, and its reward with it }
+            aNewStatus:=_csWithdrawn;
+            aDelta:=-1;
+          end
+          else if aClaim.Status=_csRefuted then
+          begin
+            { Those the first verdict penalized were right: the penalty
+              returns together with the reward }
+            aNewStatus:=_csConfirmed;
+            aDelta:=_Penalty+1;
+          end;
+        if aDelta<>0 then
+        begin
+          aClaimants.Add(aClaim.Claimant);
+          aDeltas.Add(aDelta);
+          aStatuses.Add(aNewStatus);
+        end;
+      end;
+    for i:=0 to aClaimants.Count-1 do
+    begin
+      aIsNew:=not GetUserByID(aClaimants[i]);
+      opUsers.Entity.Rate:=opUsers.Entity.Rate+aDeltas[i];
+      SaveUser(aIsNew);
+    end;
+    for i:=0 to aClaimants.Count-1 do
+    begin
+      opClaims.Entity.CKey:=FSettleKey;
+      opClaims.Entity.Claimant:=aClaimants[i];
+      if opClaims.Get() then
+      begin
+        opClaims.Entity.Status:=aStatuses[i];
+        opClaims.Modify(False);
+      end;
+    end;
+  finally
+    aCrit.Free;
+    aClaims.Free;
+    aStatuses.Free;
+    aDeltas.Free;
+    aClaimants.Free;
+  end;
+end;
+
 function TBotORM.GetUser: TBotUser;
 begin
   Result:=opUsers.Entity;
@@ -690,12 +945,11 @@ begin
 end;
 
 procedure TBotORM.AddChatMembers(aChat: Int64; aModerator: Boolean; aUsers: TInt64List);
-var
-  aUserID: Int64;
 begin
-  for aUserID in aUsers do
-    AddChatMember(aChat, aUserID, aModerator);
-  opChatMembers.Apply;
+  FBatchChat:=aChat;
+  FBatchModerator:=aModerator;
+  FBatchUsers:=aUsers;
+  RunWrite(@DoAddChatMembers);
 end;
 
 procedure TBotORM.AddComplaint(aComplainant, aInspectedChat: Int64; aInspectedMessage: Integer);
@@ -717,8 +971,7 @@ begin
       aCrit.Free;
     end;
     Entity.CreatedAt:=DateTimeToUnix(Now, False);
-    Add(True);
-    Apply;
+    RunWrite(@DoAddComplaint);
     Con.Logger.LogFmt(ltCustom, '#DebugInfo: сomplaint (chat #%d, message #%d, complainant #%d) has been added',
       [aInspectedChat, aInspectedMessage, aComplainant]);
   end;
@@ -727,14 +980,12 @@ end;
 procedure TBotORM.ClearModeratorsForChat(aChat: Int64);
 var
   aChatMembers: TopfChatMembers.TEntities;
-  aChatMember: TChatMember;
 begin
   aChatMembers:=TopfChatMembers.TEntities.Create();
   try
     GetModeratorsByChat(aChat, aChatMembers);
-    for aChatMember in aChatMembers do
-      opChatMembers.Remove(aChatMember);
-    opChatMembers.Apply;
+    FClearList:=aChatMembers;
+    RunWrite(@DoClearModerators);
   finally
     aChatMembers.Free;
   end;
@@ -744,16 +995,6 @@ end;
     or if a spam command is sending by patrol member }
 procedure TBotORM.GetNSaveMessage(const aInspectedUserName: String; aInspectedUser, aInspectedChat, aExecutor: Int64;
   aInspectedMessage: Integer; out aIsFirstComplaint: Boolean; aSpamStatus: Integer);
-
-  procedure RetryAdd;
-  begin
-    Con.Logger.Log(ltCustom,
-      'GetNSaveMessage. Warning: the error occurred during connection. Try reconnecting again');
-    Con.Connected:=False;
-    Con.Connected:=True;
-    opMessages.Add(False);
-  end;
-
 begin
   aIsFirstComplaint:=not GetMessage(aInspectedChat, aInspectedMessage); // Notify if there is a first complaint
   { No need to save message if there is not a first complaint and SpamStatus is unknown }
@@ -765,25 +1006,8 @@ begin
   Message.UserName:=aInspectedUserName;
   if aIsFirstComplaint then
     Message.CreatedAt:=DateTimeToUnix(Now, False);
-  if aIsFirstComplaint then
-    try
-      opMessages.Add(False)
-    except
-      on E: ESQLDatabaseError do
-        if CheckDuplicateKeyErr(E.Message) then
-        begin
-          { A concurrent webhook stored it first }
-          opMessages.Modify(False)
-        end
-        else
-          if not CheckDisconnectErr(E.Message) then
-            raise
-          else
-            RetryAdd;
-    end
-  else
-    opMessages.Modify(False);
-  opMessages.Apply;
+  FEntityInsertMode:=aIsFirstComplaint;
+  RunWrite(@DoSaveMessage);
 end;
 
 
@@ -791,16 +1015,6 @@ end;
 
 procedure TBotORM.GetNSaveReaction(const aInspectedUserName: String; aInspectedUser, aInspectedChat, aExecutor: Int64;
   aInspectedMessage: Integer; out aIsFirstReaction: Boolean; aSpamStatus: Integer);
-
-  procedure RetryAdd;
-  begin
-    Con.Logger.Log(ltCustom,
-      'GetNSaveReactions. Warning: the error occurred during connection. Try reconnecting again');
-    Con.Connected:=False;
-    Con.Connected:=True;
-    opReactions.Add(False);
-  end;
-
 begin
   aIsFirstReaction:=not GetReaction(aInspectedChat, aInspectedUser); // Notify if there is a first reaction in the chat
   { No need to save reaction if there is not a first reaction and SpamStatus is unknown }
@@ -813,25 +1027,8 @@ begin
   Reaction.UserName:=aInspectedUserName;
   if aIsFirstReaction then
     Reaction.CreatedAt:=DateTimeToUnix(Now, False);
-  if aIsFirstReaction then
-    try
-      opReactions.Add(False)
-    except
-      on E: ESQLDatabaseError do
-        if CheckDuplicateKeyErr(E.Message) then
-        begin
-          { A concurrent webhook stored it first }
-          opReactions.Modify(False)
-        end
-        else
-          if not CheckDisconnectErr(E.Message) then
-            raise
-          else
-            RetryAdd;
-    end
-  else
-    opReactions.Modify(False);
-  opReactions.Apply;
+  FEntityInsertMode:=aIsFirstReaction;
+  RunWrite(@DoSaveReaction);
 end;
 
 procedure TBotORM.AddMessage(const aInspectedUserName: String; aInspectedUser, aInspectedChat, aExecutor: Int64;
@@ -858,21 +1055,11 @@ begin
   aEntity.UserName:=aInspectedUserName;
   if not aFound then
     aEntity.CreatedAt:=DateTimeToUnix(Now, False);
+  FEntityInsertMode:=not aFound;
   if aIsReaction then
-  begin
-    if aFound then
-      opReactions.Modify(False)
-    else
-      opReactions.Add(False);
-    opReactions.Apply;
-  end
-  else begin
-    if aFound then
-      opMessages.Modify(False)
-    else
-      opMessages.Add(False);
-    opMessages.Apply;
-  end;
+    RunWrite(@DoSaveReaction)
+  else
+    RunWrite(@DoSaveMessage);
 end;
 
 procedure TBotORM.ModifyMessage(aIsSpam: Boolean; aExecutor: Int64);
@@ -882,8 +1069,8 @@ begin
   else
     Message.IsSpam:=_msNotSpam;
   Message.Executor:=aExecutor;
-  opMessages.Modify(False);
-  opMessages.Apply;
+  FEntityInsertMode:=False;
+  RunWrite(@DoSaveMessage);
 end;
 
 procedure TBotORM.ModifyReaction(aIsSpam: Boolean);
@@ -892,8 +1079,8 @@ begin
     Reaction.IsSpam:=_msSpam
   else
     Reaction.IsSpam:=_msNotSpam;
-  opReactions.Modify(False);
-  opReactions.Apply;
+  FEntityInsertMode:=False;
+  RunWrite(@DoSaveReaction);
 end;
 
 constructor TBotORM.Create(aDBConf: TDBConf);
@@ -992,11 +1179,8 @@ procedure TBotORM.SaveUser(aIsNew: Boolean);
 begin
   if User.Appearance=0 then
     User.AppearanceAsDateTime:=Now;
-  if aIsNew then
-    opUsers.Add(False)
-  else
-    opUsers.Modify(False);
-  opUsers.Apply;
+  FEntityInsertMode:=aIsNew;
+  RunWrite(@DoSaveUser);
 end;
 
 function TBotORM.GetUserByID(aUserID: Int64): Boolean;
@@ -1087,7 +1271,7 @@ begin
       Exit(scUnchanged);
     { A pending report follows the latest press }
     Claim.IsSpam:=Direction;
-    opClaims.Modify(False);
+    FEntityInsertMode:=False;
   end
   else begin
     Claim.Author:=aAuthor;
@@ -1096,9 +1280,9 @@ begin
     Claim.IsSpam:=Direction;
     Claim.Status:=_csPending;
     Claim.CreatedAt:=DateTimeToUnix(Now, False);
-    opClaims.Add(False);
+    FEntityInsertMode:=True;
   end;
-  opClaims.Apply;
+  RunWrite(@DoSaveClaim);
   Result:=scPending;
   if FindVerdict(aKey) then
   begin
@@ -1127,81 +1311,10 @@ var
   aDelta, aNewStatus, i: Integer;
   aIsNew: Boolean;
 begin
-  aClaimants:=TInt64List.Create;
-  aDeltas:=TInt64List.Create;
-  aStatuses:=TIntList.Create;
-  aClaims:=TopfClaims.TEntities.Create;
-  aCrit:=TdCriteria.Create;
-  try
-    { The rows are collected before any entity reuse: walking TEntities while
-      the shared ORM entity is repositioned corrupts the walk }
-    aCrit.Eq('ckey', aKey);
-    opClaims.Find(aClaims, aCrit);
-    if aClaims.Count>0 then
-      for aClaim in aClaims do
-      begin
-        aDelta:=0;
-        aNewStatus:=aClaim.Status;
-        if aClaim.Status=_csPending then
-        begin
-          { The verdict rewards the reports pointing its way and penalizes
-            the others, like a moderator verdict does to /spam complaints }
-          if (aClaim.IsSpam=_msSpam)=aVerdictIsSpam then
-          begin
-            aNewStatus:=_csConfirmed;
-            aDelta:=1;
-          end
-          else begin
-            aNewStatus:=_csRefuted;
-            aDelta:=-_Penalty;
-          end;
-        end
-        else if aOverturn then
-          if aClaim.Status=_csConfirmed then
-          begin
-            { The first verdict is taken back, and its reward with it }
-            aNewStatus:=_csWithdrawn;
-            aDelta:=-1;
-          end
-          else if aClaim.Status=_csRefuted then
-          begin
-            { Those the first verdict penalized were right: the penalty
-              returns together with the reward }
-            aNewStatus:=_csConfirmed;
-            aDelta:=_Penalty+1;
-          end;
-        if aDelta<>0 then
-        begin
-          aClaimants.Add(aClaim.Claimant);
-          aDeltas.Add(aDelta);
-          aStatuses.Add(aNewStatus);
-        end;
-      end;
-    for i:=0 to aClaimants.Count-1 do
-    begin
-      aIsNew:=not GetUserByID(aClaimants[i]);
-      opUsers.Entity.Rate:=opUsers.Entity.Rate+aDeltas[i];
-      SaveUser(aIsNew);
-    end;
-    for i:=0 to aClaimants.Count-1 do
-    begin
-      opClaims.Entity.CKey:=aKey;
-      opClaims.Entity.Claimant:=aClaimants[i];
-      if opClaims.Get() then
-      begin
-        opClaims.Entity.Status:=aStatuses[i];
-        opClaims.Modify(False);
-      end;
-    end;
-    if aClaimants.Count>0 then
-      opClaims.Apply;
-  finally
-    aCrit.Free;
-    aClaims.Free;
-    aStatuses.Free;
-    aDeltas.Free;
-    aClaimants.Free;
-  end;
+FSettleKey:=aKey;
+  FSettleIsSpam:=aVerdictIsSpam;
+  FSettleOverturn:=aOverturn;
+  RunWrite(@DoSettleClaims);
 end;
 
 function TBotORM.ApplyVerdict(const aKey: String; aIsSpam: Boolean; aExecutor: Int64): TVerdictOutcome;
@@ -1228,7 +1341,7 @@ begin
     Verdict.IsSpam:=Direction;
     Verdict.Executor:=aExecutor;
     Verdict.Overturned:=True;
-    opVerdicts.Modify(False);
+    FVerdictIsInsert:=False;
   end
   else begin
     aOverturn:=False;
@@ -1237,23 +1350,26 @@ begin
     Verdict.Executor:=aExecutor;
     Verdict.Overturned:=False;
     Verdict.CreatedAt:=DateTimeToUnix(Now, False);
-    opVerdicts.Add(False);
+    FVerdictIsInsert:=True;
   end;
+  FSettleKey:=aKey;
+  FSettleIsSpam:=aIsSpam;
+  FSettleOverturn:=aOverturn;
   try
-    opVerdicts.Apply;
+    RunWrite(@DoApplyVerdictAndSettle);
   except
     on E: ESQLDatabaseError do
       if CheckDuplicateKeyErr(E.Message) then
       begin
-        { A concurrent verdict on the same content was stored first: it has
-          settled the claims already }
+        { A concurrent verdict on the same content was stored first: the
+          rollback kept nothing of ours and it has settled the claims
+          already }
         FindVerdict(aKey);
         Exit(voDuplicate);
       end
       else
         raise;
   end;
-  SettleClaims(aKey, aIsSpam, aOverturn);
   if aOverturn then
     Result:=voOverturn
   else
@@ -1335,8 +1451,7 @@ begin
   if not opChatMembers.Get() then
     Exit;
   opChatMembers.Entity.NotifyOk:=False;
-  opChatMembers.Modify(False);
-  opChatMembers.Apply;
+  RunWrite(@DoModifyChatMember);
 end;
 
 procedure TBotORM.GetModeratedChats(aUser: Int64; aChats: TopfChatMembers.TEntities);
@@ -1361,8 +1476,7 @@ begin
   opChatMembers.Entity.NotifyOn:=aOn;
   if aOn then
     opChatMembers.Entity.NotifyOk:=True;
-  opChatMembers.Modify(False);
-  opChatMembers.Apply;
+  RunWrite(@DoModifyChatMember);
 end;
 
 procedure TBotORM.SetUserJoinNotify(aChat, aUser: Int64; aOn: Boolean);
@@ -1374,8 +1488,7 @@ begin
   opChatMembers.Entity.JoinNotify:=aOn;
   if aOn then
     opChatMembers.Entity.NotifyOk:=True;
-  opChatMembers.Modify(False);
-  opChatMembers.Apply;
+  RunWrite(@DoModifyChatMember);
 end;
 
 { The rows to fix are collected before any entity reuse: walking TEntities
@@ -1385,7 +1498,6 @@ var
   aChats: TopfChatMembers.TEntities;
   aStale: TInt64List;
   aChatMember: TChatMember;
-  aChat: Int64;
   aCrit: TdCriteria;
 begin
   aChats:=TopfChatMembers.TEntities.Create;
@@ -1399,18 +1511,11 @@ begin
     for aChatMember in aChats do
       if not aChatMember.NotifyOk then
         aStale.Add(aChatMember.Chat);
-    for aChat in aStale do
-    begin
-      opChatMembers.Entity.Chat:=aChat;
-      opChatMembers.Entity.User:=aUser;
-      if opChatMembers.Get() then
-      begin
-        opChatMembers.Entity.NotifyOk:=True;
-        opChatMembers.Modify(False);
-      end;
-    end;
-    if aStale.Count>0 then
-      opChatMembers.Apply;
+    if aStale.Count=0 then
+      Exit;
+    FStaleChats:=aStale;
+    FResetUser:=aUser;
+    RunWrite(@DoResetNotifyErrors);
   finally
     aCrit.Free;
     aStale.Free;
@@ -1428,8 +1533,7 @@ begin
   if opMemberships.Get() then
     Exit;
   opMemberships.Entity.Appearance:=DateTimeToUnix(Now, False);
-  opMemberships.Add(False);
-  opMemberships.Apply;
+  RunWrite(@DoAddMembership);
 end;
 
 { A user is a newbie only in the chat they joined recently. Being first seen
