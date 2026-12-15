@@ -182,6 +182,7 @@
       </Item5>
       <Item6>
         <PackageName Value="dOpfRT"/>
+        <MinVersion Major="4" Valid="True"/>
       </Item6>
       <Item7>
         <PackageName Value="LazUtils"/>
@@ -203,8 +204,10 @@
       <Unit1>
         <Filename Value="adminhelper_orm.pas"/>
         <IsPartOfProject Value="True"/>
+        <IsVisibleTab Value="True"/>
         <EditorIndex Value="11"/>
-        <CursorPos X="5" Y="1217"/>
+        <TopLine Value="1487"/>
+        <CursorPos X="12" Y="1510"/>
         <UsageCount Value="241"/>
         <Loaded Value="True"/>
       </Unit1>
@@ -282,7 +285,7 @@
         <EditorIndex Value="5"/>
         <TopLine Value="149"/>
         <CursorPos X="5" Y="172"/>
-        <UsageCount Value="33"/>
+        <UsageCount Value="35"/>
         <Loaded Value="True"/>
       </Unit10>
       <Unit11>
@@ -290,14 +293,14 @@
         <EditorIndex Value="1"/>
         <TopLine Value="215"/>
         <CursorPos X="85" Y="238"/>
-        <UsageCount Value="33"/>
+        <UsageCount Value="35"/>
         <Loaded Value="True"/>
       </Unit11>
       <Unit12>
         <Filename Value="..\tests\unit\test_runner.lpr"/>
         <EditorIndex Value="3"/>
         <CursorPos X="4" Y="9"/>
-        <UsageCount Value="33"/>
+        <UsageCount Value="35"/>
         <Loaded Value="True"/>
       </Unit12>
       <Unit13>
@@ -305,16 +308,15 @@
         <EditorIndex Value="4"/>
         <TopLine Value="489"/>
         <CursorPos X="5" Y="512"/>
-        <UsageCount Value="33"/>
+        <UsageCount Value="35"/>
         <Loaded Value="True"/>
       </Unit13>
       <Unit14>
         <Filename Value="adminhelperd.lpi"/>
-        <IsVisibleTab Value="True"/>
         <EditorIndex Value="2"/>
         <TopLine Value="3"/>
         <CursorPos X="28" Y="26"/>
-        <UsageCount Value="33"/>
+        <UsageCount Value="35"/>
         <Loaded Value="True"/>
         <DefaultSyntaxHighlighter Value="XML"/>
       </Unit14>
@@ -323,7 +325,7 @@
       <Define0 Value="UseCThreads"/>
       <Define1 Value="SynapseHTTP"/>
     </OtherDefines>
-    <JumpHistory Count="3" HistoryIndex="2">
+    <JumpHistory Count="4" HistoryIndex="3">
       <Position1>
         <Filename Value="actionadminhelper.pas"/>
         <Caret Line="818" Column="7" TopLine="795"/>
@@ -336,6 +338,10 @@
         <Filename Value="actionadminhelper.pas"/>
         <Caret Line="762" Column="6" TopLine="762"/>
       </Position3>
+      <Position4>
+        <Filename Value="adminhelperd.lpi"/>
+        <Caret Line="26" Column="28" TopLine="3"/>
+      </Position4>
     </JumpHistory>
   </ProjectOptions>
   <CompilerOptions>
