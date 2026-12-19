@@ -864,37 +864,36 @@ var
   aClaims: TopfClaims.TEntities;
   aClaim: TClaim;
   aClaimants, aDeltas: TInt64List;
-  aStatuses: TIntList;
   aCrit: TdCriteria;
-  aDelta, aNewStatus, i: Integer;
+  aDelta, i: Integer;
   aIsNew: Boolean;
 begin
   aClaimants:=TInt64List.Create;
   aDeltas:=TInt64List.Create;
-  aStatuses:=TIntList.Create;
   aClaims:=TopfClaims.TEntities.Create;
   aCrit:=TdCriteria.Create;
   try
-    { The rows are collected before any entity reuse: walking TEntities while
-      the shared ORM entity is repositioned corrupts the walk }
+    { The rows are decided in place before any write: every claim carries
+      its new status straight from this walk, and the writes go through the
+      entity-parameter Modify, which never touches the shared ORM entity -
+      the walks over the list stay intact }
     aCrit.Eq('ckey', FSettleKey);
     opClaims.Find(aClaims, aCrit);
     if aClaims.Count>0 then
       for aClaim in aClaims do
       begin
         aDelta:=0;
-        aNewStatus:=aClaim.Status;
         if aClaim.Status=_csPending then
         begin
           { The verdict rewards the reports pointing its way and penalizes
             the others, like a moderator verdict does to /spam complaints }
           if (aClaim.IsSpam=_msSpam)=FSettleIsSpam then
           begin
-            aNewStatus:=_csConfirmed;
+            aClaim.Status:=_csConfirmed;
             aDelta:=1;
           end
           else begin
-            aNewStatus:=_csRefuted;
+            aClaim.Status:=_csRefuted;
             aDelta:=-_Penalty;
           end;
         end
@@ -902,21 +901,20 @@ begin
           if aClaim.Status=_csConfirmed then
           begin
             { The first verdict is taken back, and its reward with it }
-            aNewStatus:=_csWithdrawn;
+            aClaim.Status:=_csWithdrawn;
             aDelta:=-1;
           end
           else if aClaim.Status=_csRefuted then
           begin
             { Those the first verdict penalized were right: the penalty
               returns together with the reward }
-            aNewStatus:=_csConfirmed;
+            aClaim.Status:=_csConfirmed;
             aDelta:=_Penalty+1;
           end;
         if aDelta<>0 then
         begin
           aClaimants.Add(aClaim.Claimant);
           aDeltas.Add(aDelta);
-          aStatuses.Add(aNewStatus);
         end;
       end;
     for i:=0 to aClaimants.Count-1 do
@@ -925,20 +923,15 @@ begin
       opUsers.Entity.Rate:=opUsers.Entity.Rate+aDeltas[i];
       SaveUser(aIsNew);
     end;
-    for i:=0 to aClaimants.Count-1 do
-    begin
-      opClaims.Entity.CKey:=FSettleKey;
-      opClaims.Entity.Claimant:=aClaimants[i];
-      if opClaims.Get() then
-      begin
-        opClaims.Entity.Status:=aStatuses[i];
-        opClaims.Modify(False);
-      end;
-    end;
+    { A settled row is the one whose status left pending: the list row feeds
+      the update its composite key for the WHERE and the new status for the
+      SET, no per-claim read back through the shared entity in between }
+    for aClaim in aClaims do
+      if aClaim.Status<>_csPending then
+        opClaims.Modify(aClaim);
   finally
     aCrit.Free;
     aClaims.Free;
-    aStatuses.Free;
     aDeltas.Free;
     aClaimants.Free;
   end;
