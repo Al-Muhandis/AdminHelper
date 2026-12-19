@@ -53,3 +53,7 @@ tests/users.sqlite3
 debian/usr/bin/tgadmin
 
 .zcode/
+tests/unit/test_runner-linux
+tests/unit/test_runner-linux.json
+tests/integration/test_runner_integration-linux.json
+AGENTS.md
