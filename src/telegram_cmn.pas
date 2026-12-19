@@ -5,7 +5,7 @@ unit telegram_cmn;
 interface
 
 uses
-  Classes, SysUtils, tgtypes, tgsendertypes, adminhelper_orm, spamfilter
+  Classes, SysUtils, tgtypes, tgsendertypes, adminhelper_orm, spamfilter, telegram_failures
   ;
 
 type
@@ -39,10 +39,14 @@ type
     procedure AddMessage(aIsReaction: Boolean = False);
     procedure AssignInspectedFromMsg(aMessage: TTelegramMessageObj);
     procedure AssignInspectedFromRctn(aReactionUpdated: TTelegramMessageReactionUpdated);
-    procedure BanOrNotToBan(aInspectedChat, aInspectedUser: Int64; const aInspectedUserName: String;
-      aInspectedMessage: LongInt; aIsSpam: Boolean);
-    procedure BanReactionSpam(aInspectedChat, aInspectedUser: Int64; const aInspectedUserName: String;
-      aIsSpam: Boolean);
+    { The spam verdict: deletes the message and bans its author, ratings and
+      the spammer mark first. Returns everything the two calls failed with,
+      nrNone included; aExecutor is who passed the verdict, 0 for the bot's
+      own decision - it rides in the context log line }
+    function BanOrNotToBan(aInspectedChat, aInspectedUser: Int64; const aInspectedUserName: String;
+      aInspectedMessage: LongInt; aIsSpam: Boolean; aExecutor: Int64 = 0): TNotifyCauses;
+    function BanReactionSpam(aInspectedChat, aInspectedUser: Int64; const aInspectedUserName: String;
+      aIsSpam: Boolean; aExecutor: Int64 = 0): TNotifyCauses;
     constructor Create(aBot: TTelegramSender; aBotORM: TBotORM);
     procedure ProcessComplaint(aCanBeSilentBan: Boolean; aSpamStatus: Integer);
     procedure ProcessSpamReaction(aCanBeSilentBan: Boolean; aSpamStatus: Integer);
@@ -183,7 +187,7 @@ resourcestring
 implementation
 
 uses
-  StrUtils, tgutils, adminhelper_conf, emojiutils
+  StrUtils, tgutils, adminhelper_conf, emojiutils, rights_notice
   ;
 
 resourcestring
@@ -607,23 +611,42 @@ begin
   Result:=FInspectedIsNewbie;
 end;
 
-procedure TCurrentEvent.BanOrNotToBan(aInspectedChat, aInspectedUser: Int64; const aInspectedUserName: String;
-  aInspectedMessage: LongInt; aIsSpam: Boolean);
+function TCurrentEvent.BanOrNotToBan(aInspectedChat, aInspectedUser: Int64; const aInspectedUserName: String;
+  aInspectedMessage: LongInt; aIsSpam: Boolean; aExecutor: Int64): TNotifyCauses;
 var
   aMsg: String;
 begin
+  Result:=[];
   ORM.UpdateRatings(aInspectedChat, aInspectedMessage, aIsSpam);
   if aIsSpam then
   begin
-    Bot.deleteMessage(aInspectedChat, aInspectedMessage);
-    Bot.banChatMember(aInspectedChat, aInspectedUser);
+    { The context line sits immediately before the calls: the library logs
+      its errors without the chat, so this one ties the failure records to
+      the verdict and the executor }
+    Bot.Logger.Info(Format('Verdict spam: chat #%d, message #%d, user #%d by moderator #%d',
+      [aInspectedChat, aInspectedMessage, aInspectedUser, aExecutor]));
+    if not Bot.deleteMessage(aInspectedChat, aInspectedMessage) then
+    begin
+      { Telegram answers the missing permission and the expired message with
+        the same text: the complaint row's creation time stands in for the
+        message date the verdict context no longer carries }
+      Include(Result, ClassifyActionFailure(baDelete, Bot.LastErrorDescription, ORM.Message.CreatedAt));
+      LogActionFailure(Bot, baDelete, aInspectedChat, aInspectedUser, aInspectedMessage,
+        ClassifyActionFailure(baDelete, Bot.LastErrorDescription, ORM.Message.CreatedAt));
+    end;
+    if not Bot.banChatMember(aInspectedChat, aInspectedUser) then
+    begin
+      Include(Result, ClassifyActionFailure(baBan, Bot.LastErrorDescription));
+      LogActionFailure(Bot, baBan, aInspectedChat, aInspectedUser, aInspectedMessage,
+        ClassifyActionFailure(baBan, Bot.LastErrorDescription));
+    end;
     ORM.SaveUserSpamStatus(aInspectedUser, aInspectedUserName);
     aMsg:=_sInspctdMsgHsDlt;
   end
   else begin
     ORM.SaveUserSpamStatus(aInspectedUser, aInspectedUserName, False);
     aMsg:=_sInspctdMsgIsNtSpm;
-  end;                                      
+  end;
   if Assigned(Bot.CurrentUser) then
     Bot.sendMessage(Bot.CurrentUser.ID, aMsg);
 end;
@@ -655,7 +678,9 @@ begin
   if Assigned(Complainant) then
     ORM.AddComplaint(aComplainant, InspectedChat.ID, InspectedMessageID);
   if aSpamStatus=_msSpam then
-    BanOrNotToBan(InspectedChat.ID, InspectedUser.ID, aInspectedUserName, InspectedMessageID, True);
+    { The complainant rides into the context line as the executor: 0 names
+      the bot's own decision }
+    BanOrNotToBan(InspectedChat.ID, InspectedUser.ID, aInspectedUserName, InspectedMessageID, True, aComplainant);
 end;
 
 procedure TCurrentEvent.ProcessSpamReaction(aCanBeSilentBan: Boolean; aSpamStatus: Integer);
@@ -730,14 +755,24 @@ begin
   Result:=FSpamProbability-FHamProbability;
 end;
 
-procedure TCurrentEvent.BanReactionSpam(aInspectedChat, aInspectedUser: Int64; const aInspectedUserName: String;
-  aIsSpam: Boolean);
+function TCurrentEvent.BanReactionSpam(aInspectedChat, aInspectedUser: Int64; const aInspectedUserName: String;
+  aIsSpam: Boolean; aExecutor: Int64): TNotifyCauses;
 var
   aMsg: String;
 begin
+  Result:=[];
   if aIsSpam then
   begin
-    Bot.banChatMember(aInspectedChat, aInspectedUser);
+    { The context line precedes the ban: the library's failure records carry
+      no chat, and the reacted-to message identifies the card }
+    Bot.Logger.Info(Format('Verdict spam: chat #%d, message #%d, reaction of user #%d by moderator #%d',
+      [aInspectedChat, ORM.Reaction.Message, aInspectedUser, aExecutor]));
+    if not Bot.banChatMember(aInspectedChat, aInspectedUser) then
+    begin
+      Include(Result, ClassifyActionFailure(baBan, Bot.LastErrorDescription));
+      LogActionFailure(Bot, baBan, aInspectedChat, aInspectedUser, ORM.Reaction.Message,
+        ClassifyActionFailure(baBan, Bot.LastErrorDescription));
+    end;
     ORM.SaveUserSpamStatus(aInspectedUser, aInspectedUserName);
     aMsg:=_sSpmRctnBnd;
   end

@@ -192,7 +192,7 @@
         <MinVersion Release="10" Valid="True"/>
       </Item8>
     </RequiredPackages>
-    <Units Count="13">
+    <Units Count="14">
       <Unit0>
         <Filename Value="adminhelperd.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -214,7 +214,7 @@
         <Filename Value="actionadminhelper.pas"/>
         <IsPartOfProject Value="True"/>
         <TopLine Value="111"/>
-        <CursorPos X="37" Y="123"/>
+        <CursorPos X="20" Y="1230"/>
         <UsageCount Value="257"/>
         <Loaded Value="True"/>
       </Unit2>
@@ -257,8 +257,8 @@
         <Filename Value="telegram_cmn.pas"/>
         <IsPartOfProject Value="True"/>
         <EditorIndex Value="2"/>
-        <TopLine Value="10"/>
-        <CursorPos X="5" Y="408"/>
+        <TopLine Value="8"/>
+        <CursorPos X="115" Y="683"/>
         <UsageCount Value="217"/>
         <Loaded Value="True"/>
       </Unit7>
@@ -283,6 +283,7 @@
         <Filename Value="telegram_failures.pas"/>
         <IsPartOfProject Value="True"/>
         <EditorIndex Value="10"/>
+        <CursorPos X="32" Y="8"/>
         <UsageCount Value="22"/>
         <Loaded Value="True"/>
       </Unit10>
@@ -294,12 +295,19 @@
       </Unit11>
       <Unit12>
         <Filename Value="..\tests\unit\test_runner.lpr"/>
-        <IsVisibleTab Value="True"/>
         <EditorIndex Value="12"/>
         <CursorPos X="48" Y="8"/>
         <UsageCount Value="11"/>
         <Loaded Value="True"/>
       </Unit12>
+      <Unit13>
+        <Filename Value="rights_notice.pas"/>
+        <IsPartOfProject Value="True"/>
+        <IsVisibleTab Value="True"/>
+        <EditorIndex Value="13"/>
+        <UsageCount Value="20"/>
+        <Loaded Value="True"/>
+      </Unit13>
     </Units>
     <OtherDefines Count="2">
       <Define0 Value="UseCThreads"/>

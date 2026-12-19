@@ -19,7 +19,7 @@ type
     FCurrent: TCurrentEvent;
     procedure AdminSpamVerdict(const aIsSpamStr, aCallbackID: String; aInspectedChat, aExecutor: Int64;
       aInspectedMessage: Integer);
-    procedure AdminReactionVerdict(const aIsSpamStr: String; aInspectedChat, aInspectedUser: Int64);
+    procedure AdminReactionVerdict(const aIsSpamStr: String; aInspectedChat, aInspectedUser, aExecutor: Int64);
     procedure BtClbckGroupSettings({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckJoinSpam({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckMessage({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
@@ -105,7 +105,7 @@ implementation
 
 uses
   eventlog, Classes, sysutils, StrUtils, DateUtils, adminhelper_conf, tgutils,
-  spamfilter_implementer, global
+  spamfilter_implementer, global, rights_notice, telegram_failures
   ;
 
 const
@@ -212,7 +212,7 @@ var
   procedure AdminVerdict;
   begin
     if aIsReaction then
-      AdminReactionVerdict(aPar, aInspectedChat, aPar3)
+      AdminReactionVerdict(aPar, aInspectedChat, aPar3, aCurrentUserID)
     else begin
       Current.InspectedMessage:=ACallback.Message.Text;
       AdminSpamVerdict(aPar, ACallback.ID, aInspectedChat, aCurrentUserID,  aPar3);
@@ -381,11 +381,16 @@ begin
       aName:=ORM.UserByID(aUserID).Name;
       if aName.IsEmpty then
         aName:='#'+aUserID.ToString;
-      Bot.banChatMember(aChat, aUserID);
+      { The context line precedes the ban: the library's failure records
+        carry no chat, so this one ties them to the join ban and its
+        executor }
+      Bot.Logger.Info(Format('Join spam verdict: chat #%d, member #%d by moderator #%d',
+        [aChat, aUserID, ACallback.From.ID]));
+      if not Bot.banChatMember(aChat, aUserID) then
+        LogActionFailure(Bot, baBan, aChat, aUserID, 0,
+          ClassifyActionFailure(baBan, Bot.LastErrorDescription));
       { The global spammer status turns every further join into an instant ban }
       ORM.SaveUserSpamStatus(aUserID, aName);
-      Bot.Logger.Info(Format('Join spam verdict: chat #%d, member #%d banned by #%d',
-        [aChat, aUserID, ACallback.From.ID]));
       { The verdict replaces the keyboard, so the other moderators see it done;
         the undo entry lets any moderator - including the one who just banned -
         roll the action back without touching the database }
@@ -589,9 +594,14 @@ begin
   aUserID:=Current.InspectedUser.ID;
   aIsNew:=not ORM.GetUserByID(aUserID);
   if ORM.User.Spammer=_msSpam then
-  begin  
+  begin
     Current.InspectedChat:=aChatMemberUpdated.Chat;
-    Bot.banChatMember(Current.InspectedChat.ID, aUserID);
+    { The context line precedes the ban: the library's failure records carry
+      no chat, so this one ties them to the joined member }
+    Bot.Logger.Info(Format('Preventive ban: chat #%d, user #%d', [Current.InspectedChat.ID, aUserID]));
+    if not Bot.banChatMember(Current.InspectedChat.ID, aUserID) then
+      LogActionFailure(Bot, baBan, Current.InspectedChat.ID, aUserID, 0,
+        ClassifyActionFailure(baBan, Bot.LastErrorDescription));
     Current.Complainant:=nil;
     Current.InspectedMessageID:=0;
     Current.SendMessagesToAdmins(True, True);
@@ -629,8 +639,18 @@ begin
   begin
     Current.AddMessage;
     Current.SendMessagesToAdmins(True, False);
-    Bot.deleteMessage(Current.InspectedChat.ID, Current.InspectedMessageID);
-    Bot.banChatMember(Current.InspectedChat.ID, Current.InspectedUser.ID);
+    { The context lines precede the calls: the library's failure records
+      carry no chat, so these tie them to the spammer's message }
+    Bot.Logger.Info(Format('Preventive ban: chat #%d, message #%d, user #%d',
+      [Current.InspectedChat.ID, Current.InspectedMessageID, Current.InspectedUser.ID]));
+    if not Bot.deleteMessage(Current.InspectedChat.ID, Current.InspectedMessageID) then
+      LogActionFailure(Bot, baDelete, Current.InspectedChat.ID, Current.InspectedUser.ID,
+        Current.InspectedMessageID,
+        ClassifyActionFailure(baDelete, Bot.LastErrorDescription, AMessage.Date));
+    if not Bot.banChatMember(Current.InspectedChat.ID, Current.InspectedUser.ID) then
+      LogActionFailure(Bot, baBan, Current.InspectedChat.ID, Current.InspectedUser.ID,
+        Current.InspectedMessageID,
+        ClassifyActionFailure(baBan, Bot.LastErrorDescription));
     Exit;
   end;
   if not Conf.SpamFilter.Enabled then
@@ -656,7 +676,14 @@ begin
   begin
     Current.AddMessage(True);
     Current.SendMessagesToAdmins(True, False, True);
-    Bot.banChatMember(Current.InspectedChat.ID, Current.InspectedUser.ID);
+    { The context line precedes the ban: the library's failure records carry
+      no chat, so this one ties them to the reaction author }
+    Bot.Logger.Info(Format('Preventive ban: chat #%d, message #%d, user #%d',
+      [Current.InspectedChat.ID, Current.InspectedMessageID, Current.InspectedUser.ID]));
+    if not Bot.banChatMember(Current.InspectedChat.ID, Current.InspectedUser.ID) then
+      LogActionFailure(Bot, baBan, Current.InspectedChat.ID, Current.InspectedUser.ID,
+        Current.InspectedMessageID,
+        ClassifyActionFailure(baBan, Bot.LastErrorDescription));
     Exit;
   end;
   if not Conf.SpamFilter.Enabled then
@@ -1199,7 +1226,8 @@ begin
   begin
     if ORM.ModifyMessageIfNotChecked(aIsSpam, aExecutor) then
     begin
-      Current.BanOrNotToBan(aInspectedChat, ORM.Message.User,  ORM.Message.UserName, aInspectedMessage, aIsSpam);
+      Current.BanOrNotToBan(aInspectedChat, ORM.Message.User,  ORM.Message.UserName, aInspectedMessage, aIsSpam,
+        aExecutor);
       if not Current.InspectedMessage.IsEmpty then
         _SpamFilterWorker.Train(Current, aIsSpam);
       ChangeKeyboardAfterCheckedOut(aIsSpam, ORM.Message.User, ORM.Message.UserName, False, aUndoRoute);
@@ -1225,7 +1253,8 @@ begin
   end;
 end;
 
-procedure TAdminHelper.AdminReactionVerdict(const aIsSpamStr: String; aInspectedChat, aInspectedUser: Int64);
+procedure TAdminHelper.AdminReactionVerdict(const aIsSpamStr: String; aInspectedChat, aInspectedUser,
+  aExecutor: Int64);
 var
   aIsSpam: Boolean;
 begin
@@ -1233,7 +1262,7 @@ begin
     Exit;
   if ORM.GetReaction(aInspectedChat, aInspectedUser) then
   begin
-    Current.BanReactionSpam(aInspectedChat, ORM.Reaction.User,  ORM.Reaction.UserName, aIsSpam);
+    Current.BanReactionSpam(aInspectedChat, ORM.Reaction.User,  ORM.Reaction.UserName, aIsSpam, aExecutor);
     { The banned reaction author can be rolled back right on the card }
     if aIsSpam then
       ChangeKeyboardAfterCheckedOut(True, ORM.Reaction.User, ORM.Reaction.UserName,
