@@ -249,6 +249,11 @@ msgctxt "rights_notice._sgrpnorights"
 msgid "The bot lacks the administrator rights (message deletion, member restriction) — spam in this chat is not being stopped. Grant the rights or hide this notice"
 msgstr ""
 
+#: rights_notice._ssvcnorights
+msgctxt "rights_notice._ssvcnorights"
+msgid "The bot lacks the administrator rights (message deletion, member restriction) — spam is not being stopped"
+msgstr ""
+
 #: telegram_cmn._sbndusr
 msgctxt "telegram_cmn._sbndusr"
 msgid "Banned user"

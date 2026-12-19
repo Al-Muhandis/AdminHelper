@@ -5,7 +5,7 @@ unit rights_notice;
 interface
 
 uses
-  SysUtils, StrUtils, fpjson, tgsendertypes, adminhelper_orm, telegram_failures
+  SysUtils, StrUtils, fpjson, tgtypes, tgsendertypes, adminhelper_orm, telegram_failures
   ;
 
 type
@@ -75,6 +75,8 @@ resourcestring
   _sBtnHide = 'Hide';
   _sGrpNoRights = 'The bot lacks the administrator rights (message deletion, member restriction) '+
     '— spam in this chat is not being stopped. Grant the rights or hide this notice';
+  _sSvcNoRights = '[%s]: the bot lacks the administrator rights (message deletion, member restriction) '+
+    '— spam is not being stopped';
 
 const
   _ActionNames: array[TBotAction] of String = ('Ban', 'Delete', 'GetChat');
@@ -88,11 +90,26 @@ type
     At: TDateTime;
   end;
 
+  { The fallback copy's own window per chat: when the group cannot be
+    written to, the service admin still hears of it, once per NoticeHours }
+  TFallbackEntry = record
+    Chat: Int64;
+    At: TDateTime;
+  end;
+
+  { The resolved group names: getChat runs once per chat per process }
+  TTitleEntry = record
+    Chat: Int64;
+    Title: String;
+  end;
+
 var
   { The state survives single requests - the router creates a TAdminHelper
     per update - and dies with the process: after a restart the first
     failure posts a fresh notice, the stale one hides after its window }
   _Notices: array of TNoticeEntry;
+  _Fallback: array of TFallbackEntry;
+  _Titles: array of TTitleEntry;
   _NoticesLock: TRTLCriticalSection;
 
 { The missing rights and the expired message get their own sentences: both
@@ -181,6 +198,98 @@ begin
   end;
 end;
 
+{ The group's name for the service copy: getChat once per chat, cached for
+  the process - titles rarely change; the id names the chat where even
+  getChat fails }
+function ChatTitle(aBot: TTelegramSender; aChat: Int64): String;
+var
+  aChatObj: TTelegramChatObj;
+  I: Integer;
+begin
+  Result:=EmptyStr;
+  EnterCriticalSection(_NoticesLock);
+  try
+    for I:=0 to High(_Titles) do
+      if _Titles[I].Chat=aChat then
+        Exit(_Titles[I].Title);
+  finally
+    LeaveCriticalSection(_NoticesLock);
+  end;
+  aChatObj:=nil;
+  if aBot.getChat(aChat, aChatObj) then
+    try
+      Result:=aChatObj.Title;
+      if Result.IsEmpty then
+        Result:='@'+aChatObj.Username;
+    finally
+      aChatObj.Free;
+    end;
+  if Result.IsEmpty then
+    Result:='#'+aChat.ToString;
+  EnterCriticalSection(_NoticesLock);
+  try
+    SetLength(_Titles, Length(_Titles)+1);
+    _Titles[High(_Titles)].Chat:=aChat;
+    _Titles[High(_Titles)].Title:=Result;
+  finally
+    LeaveCriticalSection(_NoticesLock);
+  end;
+end;
+
+{ True when the fallback copy for the chat went out inside its window }
+function FallbackThrottled(aChat: Int64): Boolean;
+var
+  I: Integer;
+begin
+  Result:=False;
+  EnterCriticalSection(_NoticesLock);
+  try
+    for I:=0 to High(_Fallback) do
+      if (_Fallback[I].Chat=aChat) and ((Now-_Fallback[I].At)<Conf.NoticeHours/24) then
+        Exit(True);
+  finally
+    LeaveCriticalSection(_NoticesLock);
+  end;
+end;
+
+procedure StoreFallback(aChat: Int64);
+begin
+  EnterCriticalSection(_NoticesLock);
+  try
+    SetLength(_Fallback, Length(_Fallback)+1);
+    _Fallback[High(_Fallback)].Chat:=aChat;
+    _Fallback[High(_Fallback)].At:=Now;
+  finally
+    LeaveCriticalSection(_NoticesLock);
+  end;
+end;
+
+{ The compact copy without a button: the service admin hears of every
+  notice the group receives; a failed delivery logs, the next event
+  retries }
+procedure SendServiceAdminCopy(aBot: TTelegramSender; aChat: Int64);
+begin
+  if Conf.ServiceAdmin=0 then
+    Exit;
+  if not aBot.sendMessage(Conf.ServiceAdmin, Format(_sSvcNoRights, [ChatTitle(aBot, aChat)])) then
+    aBot.Logger.Error(Format('Rights notice copy to #%d failed: %s',
+      [Conf.ServiceAdmin, aBot.LastErrorDescription]));
+end;
+
+{ The group cannot be written to, so no notice will hang there: the service
+  admin hears of it anyway, once per NoticeHours per chat - the stamp is
+  stored on the attempt, a persistently failing copy must not retry per
+  spammer message }
+procedure SendServiceAdminFallback(aBot: TTelegramSender; aChat: Int64);
+begin
+  if Conf.ServiceAdmin=0 then
+    Exit;
+  if FallbackThrottled(aChat) then
+    Exit;
+  StoreFallback(aChat);
+  SendServiceAdminCopy(aBot, aChat);
+end;
+
 { Posts the notice with its Hide entry and starts the chat's window }
 function PostChatNotice(aBot: TTelegramSender; aChat: Int64): Boolean;
 var
@@ -194,6 +303,9 @@ begin
     if not aBot.sendMessage(aChat, _sGrpNoRights, pmDefault, False, aMarkup) then
     begin
       aBot.Logger.Error(Format('Rights notice to chat #%d failed: %s', [aChat, aBot.LastErrorDescription]));
+      { The group gets no notice: the service admin still hears of it, on
+        the fallback's own window }
+      SendServiceAdminFallback(aBot, aChat);
       Exit;
     end;
   finally
@@ -227,7 +339,9 @@ begin
   end;
   if aThrottled then
     Exit;
-  PostChatNotice(aBot, aFailure.Chat);
+  { One event of the chat sends the notice and its service copy together }
+  if PostChatNotice(aBot, aFailure.Chat) then
+    SendServiceAdminCopy(aBot, aFailure.Chat);
 end;
 
 procedure LogActionFailure(aBot: TTelegramSender; aAction: TBotAction; aChat, aUser: Int64;
