@@ -192,7 +192,7 @@
         <MinVersion Release="10" Valid="True"/>
       </Item8>
     </RequiredPackages>
-    <Units Count="10">
+    <Units Count="13">
       <Unit0>
         <Filename Value="adminhelperd.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -230,7 +230,6 @@
       <Unit4>
         <Filename Value="brokers.pas"/>
         <IsPartOfProject Value="True"/>
-        <IsVisibleTab Value="True"/>
         <EditorIndex Value="9"/>
         <CursorPos X="83" Y="8"/>
         <UsageCount Value="200"/>
@@ -280,6 +279,27 @@
         <UsageCount Value="200"/>
         <Loaded Value="True"/>
       </Unit9>
+      <Unit10>
+        <Filename Value="telegram_failures.pas"/>
+        <IsPartOfProject Value="True"/>
+        <EditorIndex Value="10"/>
+        <UsageCount Value="22"/>
+        <Loaded Value="True"/>
+      </Unit10>
+      <Unit11>
+        <Filename Value="..\tests\unit\test.telegram_failures.pas"/>
+        <EditorIndex Value="11"/>
+        <UsageCount Value="11"/>
+        <Loaded Value="True"/>
+      </Unit11>
+      <Unit12>
+        <Filename Value="..\tests\unit\test_runner.lpr"/>
+        <IsVisibleTab Value="True"/>
+        <EditorIndex Value="12"/>
+        <CursorPos X="48" Y="8"/>
+        <UsageCount Value="11"/>
+        <Loaded Value="True"/>
+      </Unit12>
     </Units>
     <OtherDefines Count="2">
       <Define0 Value="UseCThreads"/>
