@@ -313,6 +313,9 @@ type
     destructor Destroy; override;
     function GetMessage(aInspectedChat: Int64; aInspectedMessage: Integer): Boolean;
     procedure GetModeratorsByChat(aChat: Int64; aModerators: TopfChatMembers.TEntities);
+    { The distinct chats any moderator row names: the /check table walks
+      them }
+    procedure GetModeratedChatList(aChats: TInt64List);
     procedure GetUndeliverableModerators(aChat: Int64; aUsers: TInt64List);
     procedure MarkModeratorUndeliverable(aChat, aUser: Int64);
     { All chats where the user is a moderator, with the notification flags }
@@ -1463,6 +1466,26 @@ begin
     opChatMembers.Find(aChats, aCrit);
   finally
     aCrit.Free;
+  end;
+end;
+
+procedure TBotORM.GetModeratedChatList(aChats: TInt64List);
+var
+  aChatMember: TChatMember;
+  aCrit: TdCriteria;
+  aRows: TopfChatMembers.TEntities;
+begin
+  { The criteria stay empty: the table is small, the walk deduplicates }
+  aRows:=TopfChatMembers.TEntities.Create;
+  aCrit:=TdCriteria.Create;
+  try
+    opChatMembers.Find(aRows, aCrit);
+    for aChatMember in aRows do
+      if aChatMember.Moderator and (aChats.IndexOf(aChatMember.Chat)<0) then
+        aChats.Add(aChatMember.Chat);
+  finally
+    aCrit.Free;
+    aRows.Free;
   end;
 end;
 

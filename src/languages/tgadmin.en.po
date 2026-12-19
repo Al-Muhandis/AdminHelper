@@ -21,6 +21,36 @@ msgctxt "actionadminhelper._sbnrlbck"
 msgid "The user's ban was rolled back: unbanning and rating returning "
 msgstr ""
 
+#: actionadminhelper._schkhead
+msgctxt "actionadminhelper._schkhead"
+msgid "The bot's rights in the moderated chats:"
+msgstr ""
+
+#: actionadminhelper._schkmiss
+msgctxt "actionadminhelper._schkmiss"
+msgid "missing: %s"
+msgstr ""
+
+#: actionadminhelper._schknochats
+msgctxt "actionadminhelper._schknochats"
+msgid "The bot moderates no chats yet"
+msgstr ""
+
+#: actionadminhelper._schknodelete
+msgctxt "actionadminhelper._schknodelete"
+msgid "message deletion"
+msgstr ""
+
+#: actionadminhelper._schknorestrict
+msgctxt "actionadminhelper._schknorestrict"
+msgid "member restriction"
+msgstr ""
+
+#: actionadminhelper._schknone
+msgctxt "actionadminhelper._schknone"
+msgid "all the needed rights are in place"
+msgstr ""
+
 #: actionadminhelper._sbtnback
 msgid "◀️ Back"
 msgstr ""

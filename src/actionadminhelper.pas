@@ -32,6 +32,7 @@ type
     procedure BtCmndSettings({%H-}aSender: TObject; const {%H-}ACommand: String; aMessage: TTelegramMessageObj);
     procedure BtCmndSpam({%H-}aSender: TObject; const {%H-}ACommand: String; aMessage: TTelegramMessageObj);
     procedure BtCmndUpdate({%H-}aSender: TObject; const {%H-}ACommand: String; aMessage: TTelegramMessageObj);
+    procedure BtCmndCheck({%H-}aSender: TObject; const {%H-}ACommand: String; aMessage: TTelegramMessageObj);
     procedure BtRcvChatMemberUpdated({%H-}ASender: TTelegramSender; aChatMemberUpdated: TTelegramChatMemberUpdated);
     procedure BtRcvMessage({%H-}ASender: TObject; AMessage: TTelegramMessageObj);
     { The private-chat entry of a forwarded spam report: answers a forward
@@ -183,6 +184,15 @@ resourcestring
   _sCnfrmtnRlbckFrwrd=  'Do you think the mark was wrong? '+
     'If the mark is rolled back, the author will no longer be treated as a spammer.';
   _sFrwrdUnmrkd=        'The author is no longer treated as a spammer';
+
+  { The /check diagnostics: the table a chat admin gets about the bot's own
+    rights in every moderated chat }
+  _sChkHead=       'The bot''s rights in the moderated chats:';
+  _sChkNone=       'all the needed rights are in place';
+  _sChkMiss=       'missing: %s';
+  _sChkNoDelete=   'message deletion';
+  _sChkNoRestrict= 'member restriction';
+  _sChkNoChats=    'The bot moderates no chats yet';
 
 const
   { setMyCommands descriptions: plain literals because the resourcestring
@@ -630,6 +640,125 @@ begin
   aUserID:=aMessage.From.ID;
   Bot.deleteMessage(aChatID, aMsgID);
   UpdateModeratorsForChat(aChatID, aUserID);
+  Bot.UpdateProcessed:=True;
+end;
+
+{ The manual rights diagnostic: a chat admin's /check asks Telegram for the
+  bot's own membership in every moderated chat and reports the status and
+  the missing permissions of each; the notice machinery never reads this -
+  the failures themselves stay its source. The typed member carries no
+  rights, so the answer's raw JSON is read directly }
+procedure TAdminHelper.BtCmndCheck(aSender: TObject; const ACommand: String; aMessage: TTelegramMessageObj);
+var
+  aBotID, aChat: Int64;
+  aChats: TInt64List;
+  aChatObj: TTelegramChatObj;
+  aMember: TTelegramChatMember;
+  aName: String;
+  aReport: TStringList;
+  I: Integer;
+
+  function StatusText(aStatus: TChatMemberStatus): String;
+  begin
+    case aStatus of
+      msCreator:      Result:='the creator';
+      msAdministrator: Result:='an administrator';
+      msMember:       Result:='a plain member';
+      msRestricted:   Result:='restricted';
+      msLeft:         Result:='out of the chat (left)';
+      msKicked:       Result:='out of the chat (kicked)';
+    else
+      Result:='of unknown status';
+    end;
+  end;
+
+  { The rights ride in the raw answer only: the typed wrapper names no
+    permissions; the creator holds everything by definition }
+  function MissingRights(const aMemberJSON: String): String;
+  var
+    aData: TJSONData;
+    aHasDelete, aHasRestrict: Boolean;
+  begin
+    Result:=EmptyStr;
+    aData:=GetJSON(aMemberJSON);
+    try
+      aHasDelete:=TJSONObject(aData).Get('can_delete_messages', False);
+      aHasRestrict:=TJSONObject(aData).Get('can_restrict_members', False);
+    finally
+      aData.Free;
+    end;
+    if not aHasDelete then
+      Result:=_sChkNoDelete;
+    if not aHasRestrict then
+      if Result.IsEmpty then
+        Result:=_sChkNoRestrict
+      else
+        Result+=', '+_sChkNoRestrict;
+    if Result.IsEmpty then
+      Result:=_sChkNone
+    else
+      Result:=Format(_sChkMiss, [Result]);
+  end;
+
+begin
+  { Only a chat admin asking in the chat he administers }
+  if aMessage.Chat.ChatType=ctPrivate then
+    Exit;
+  if not Bot.getChatMember(aMessage.ChatId, aMessage.From.ID, aMember) then
+    Exit;
+  try
+    if not (aMember.StatusType in [msCreator, msAdministrator]) then
+      Exit;
+  finally
+    aMember.Free;
+  end;
+  Bot.deleteMessage(aMessage.ChatId, aMessage.MessageId);
+  { The bot's own identity the membership calls ask about }
+  if not Bot.getMe then
+    Exit;
+  aBotID:=Bot.BotUser.ID;
+  aChats:=TInt64List.Create;
+  aReport:=TStringList.Create;
+  try
+    ORM.GetModeratedChatList(aChats);
+    if aChats.Count=0 then
+      Bot.sendMessage(aMessage.From.ID, _sChkNoChats)
+    else begin
+      for I:=0 to aChats.Count-1 do
+      begin
+        aChat:=aChats[I];
+        aName:=EmptyStr;
+        aChatObj:=nil;
+        if Bot.getChat(aChat, aChatObj) then
+          try
+            aName:=aChatObj.Title;
+            if aName.IsEmpty then
+              aName:='@'+aChatObj.Username;
+          finally
+            aChatObj.Free;
+          end;
+        if aName.IsEmpty then
+          aName:='#'+aChat.ToString;
+        if not Bot.getChatMember(aChat, aBotID, aMember) then
+          aReport.Add(Format('%s: getChatMember failed (%s)', [aName, Bot.LastErrorDescription]))
+        else
+          try
+            if aMember.StatusType=msAdministrator then
+              aReport.Add(Format('%s: %s, %s',
+                [aName, StatusText(aMember.StatusType), MissingRights(aMember.AsString)]))
+            else
+              aReport.Add(Format('%s: %s, %s',
+                [aName, StatusText(aMember.StatusType), _sChkNone]));
+          finally
+            aMember.Free;
+          end;
+      end;
+      Bot.sendMessage(aMessage.From.ID, _sChkHead+LineEnding+aReport.Text);
+    end;
+  finally
+    aReport.Free;
+    aChats.Free;
+  end;
   Bot.UpdateProcessed:=True;
 end;
 
@@ -1584,6 +1713,7 @@ begin
   Bot.CallbackHandlers[_dJnSpm]:=@BtClbckJoinSpam;
   Bot.CallbackHandlers[_dRghts]:=@BtClbckRights;
   Bot.CommandHandlers['/update']:=@BtCmndUpdate;
+  Bot.CommandHandlers['/check']:=@BtCmndCheck;
   Bot.CommandHandlers['/settings']:=@BtCmndSettings;
   Bot.CommandHandlers['/savefilter']:=@BtCmndSaveFilters;
 
