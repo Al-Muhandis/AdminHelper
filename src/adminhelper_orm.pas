@@ -1438,11 +1438,12 @@ begin
   aModerators:=TopfChatMembers.TEntities.Create;
   aCrit:=TdCriteria.Create;
   try
-    aCrit.Eq('chat', aChat);
+    { Moderator and deliverability ride the query: the criteria render them
+      into the WHERE as bound parameters, the walk just hands out users }
+    aCrit.Eq('chat', aChat).Eq('moderator', True).Eq('notifyok', False);
     opChatMembers.Find(aModerators, aCrit);
     for aChatMember in aModerators do
-      if aChatMember.Moderator and not aChatMember.NotifyOk then
-        aUsers.Add(aChatMember.User);
+      aUsers.Add(aChatMember.User);
   finally
     aCrit.Free;
     aModerators.Free;
@@ -1509,15 +1510,15 @@ begin
   aStale:=TInt64List.Create;
   aCrit:=TdCriteria.Create;
   try
-    aCrit.Eq('user', aUser);
+    { The undelivered rows ride the query: the criteria carry the notifyok
+      term as a bound parameter, so every loaded row is stale and the walk
+      just collects its chats }
+    aCrit.Eq('user', aUser).Eq('notifyok', False);
     opChatMembers.Find(aChats, aCrit);
     if aChats.Count=0 then
       Exit;
     for aChatMember in aChats do
-      if not aChatMember.NotifyOk then
-        aStale.Add(aChatMember.Chat);
-    if aStale.Count=0 then
-      Exit;
+      aStale.Add(aChatMember.Chat);
     FStaleChats:=aStale;
     FResetUser:=aUser;
     RunWrite(@DoResetNotifyErrors);
