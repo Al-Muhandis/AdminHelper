@@ -764,11 +764,12 @@ end;
 
 procedure TAdminHelper.BtRcvChatMemberUpdated(ASender: TTelegramSender; aChatMemberUpdated: TTelegramChatMemberUpdated);
 var
+  aCause: TNotifyCause;
   aIsNew: Boolean;
   aUserID: Int64;
 begin
   if aChatMemberUpdated.NewChatMember.StatusType<>msMember then
-    Exit;  
+    Exit;
   Current.InspectedUser:=aChatMemberUpdated.NewChatMember.User;
   aUserID:=Current.InspectedUser.ID;
   aIsNew:=not ORM.GetUserByID(aUserID);
@@ -779,8 +780,14 @@ begin
       no chat, so this one ties them to the joined member }
     Bot.Logger.Info(Format('Preventive ban: chat #%d, user #%d', [Current.InspectedChat.ID, aUserID]));
     if not Bot.banChatMember(Current.InspectedChat.ID, aUserID) then
-      LogActionFailure(Bot, baBan, Current.InspectedChat.ID, aUserID, 0,
-        ClassifyActionFailure(baBan, Bot.LastErrorDescription));
+    begin
+      aCause:=ClassifyActionFailure(baBan, Bot.LastErrorDescription);
+      LogActionFailure(Bot, baBan, Current.InspectedChat.ID, aUserID, 0, aCause);
+      { The group hears of the failed rights; nobody pressed, so no presser
+        feedback rides along }
+      ReportActionFailure(Bot, ORM, NewFailure(Current.InspectedChat.ID, aUserID, 0,
+        [aCause], 0, EmptyStr));
+    end;
     Current.Complainant:=nil;
     Current.InspectedMessageID:=0;
     Current.SendMessagesToAdmins(True, True);
@@ -796,6 +803,9 @@ begin
 end;
 
 procedure TAdminHelper.BtRcvMessage(ASender: TObject; AMessage: TTelegramMessageObj);
+var
+  aCause: TNotifyCause;
+  aCauses: TNotifyCauses;
 begin
   Current.AssignInspectedFromMsg(AMessage);
   Current.Complainant:=nil;
@@ -825,14 +835,26 @@ begin
       carry no chat, so these tie them to the spammer's message }
     Bot.Logger.Info(Format('Preventive ban: chat #%d, message #%d, user #%d',
       [Current.InspectedChat.ID, Current.InspectedMessageID, Current.InspectedUser.ID]));
+    aCauses:=[];
     if not Bot.deleteMessage(Current.InspectedChat.ID, Current.InspectedMessageID) then
+    begin
+      aCause:=ClassifyActionFailure(baDelete, Bot.LastErrorDescription, AMessage.Date);
+      Include(aCauses, aCause);
       LogActionFailure(Bot, baDelete, Current.InspectedChat.ID, Current.InspectedUser.ID,
-        Current.InspectedMessageID,
-        ClassifyActionFailure(baDelete, Bot.LastErrorDescription, AMessage.Date));
+        Current.InspectedMessageID, aCause);
+    end;
     if not Bot.banChatMember(Current.InspectedChat.ID, Current.InspectedUser.ID) then
+    begin
+      aCause:=ClassifyActionFailure(baBan, Bot.LastErrorDescription);
+      Include(aCauses, aCause);
       LogActionFailure(Bot, baBan, Current.InspectedChat.ID, Current.InspectedUser.ID,
-        Current.InspectedMessageID,
-        ClassifyActionFailure(baBan, Bot.LastErrorDescription));
+        Current.InspectedMessageID, aCause);
+    end;
+    { The group hears of the failed rights; nobody pressed, so no presser
+      feedback rides along }
+    if aCauses<>[] then
+      ReportActionFailure(Bot, ORM, NewFailure(Current.InspectedChat.ID, Current.InspectedUser.ID,
+        Current.InspectedMessageID, aCauses, 0, EmptyStr));
     Exit;
   end;
   if not Conf.SpamFilter.Enabled then
@@ -846,6 +868,7 @@ end;
 
 procedure TAdminHelper.BtRcvReaction(aSender: TObject; aMessageReaction: TTelegramMessageReactionUpdated);
 var
+  aCause: TNotifyCause;
   aChatMember: TTelegramChatMember;
 begin
   Current.AssignInspectedFromRctn(aMessageReaction);
@@ -863,9 +886,15 @@ begin
     Bot.Logger.Info(Format('Preventive ban: chat #%d, message #%d, user #%d',
       [Current.InspectedChat.ID, Current.InspectedMessageID, Current.InspectedUser.ID]));
     if not Bot.banChatMember(Current.InspectedChat.ID, Current.InspectedUser.ID) then
+    begin
+      aCause:=ClassifyActionFailure(baBan, Bot.LastErrorDescription);
       LogActionFailure(Bot, baBan, Current.InspectedChat.ID, Current.InspectedUser.ID,
-        Current.InspectedMessageID,
-        ClassifyActionFailure(baBan, Bot.LastErrorDescription));
+        Current.InspectedMessageID, aCause);
+      { The group hears of the failed rights; nobody pressed, so no presser
+        feedback rides along }
+      ReportActionFailure(Bot, ORM, NewFailure(Current.InspectedChat.ID, Current.InspectedUser.ID,
+        Current.InspectedMessageID, [aCause], 0, EmptyStr));
+    end;
     Exit;
   end;
   if not Conf.SpamFilter.Enabled then
