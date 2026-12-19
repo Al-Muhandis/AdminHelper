@@ -34,6 +34,7 @@
   "Port": 80,
   "BindAddress": "",
   "NewbieDays" : 14,
+  "NoticeHours" : 24,
   "GuardRate" : 99,
   "PatrolRate" : 12,
   "SpamFilter" : {

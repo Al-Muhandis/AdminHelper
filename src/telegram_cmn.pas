@@ -145,6 +145,9 @@ function RouteMsgForwardClaim: String;
 function ClipForwardText(const aText: String): String;
 { Returns from the per-group screen to the general settings list }
 function RouteCmdSettingsBack: String;
+{ The Hide entry of the group's admin-rights notice: deletes the notice, a
+  fresh failure inside the window posts a fresh one }
+function RouteCmdRightsHide(aChat: Int64): String;
 function RouteMsgUsrPrvcy: String;
 function RouteMsgCmplnntIsBt(): String;
 function RouteMsgPrbblySpm(aSpamProbability, aHamProbability: Double; aIsEmojiMarker: Boolean = False): String;
@@ -169,10 +172,12 @@ const
   _dGrpSet =     'gset'; { callback route of the per-group settings screen }
   _dSetBack =    'setb'; { callback route back to the settings list }
   _dJnSpm =      'jspam'; { callback route: ban a just-joined member as spam }
+  _dRghts =      'rights'; { callback route: the group's admin-rights notice }
   _dRctn =       'reaction';
   _dtR=          'r';  // rollback ban action
   _dtRC=         'rc'; // confirmation of rollback ban action
   _dtJn=         'jn'; // selects the new-members flag on the per-group screen
+  _dtHide=       'hide'; // the Hide press of the group's rights notice
   _dFSpm=        'fspam'; { callback route: a forwarded spam report }
   _dtTxt=        't'; // the card text is the pure forwarded content
   _dtFrwrdClm=   'FrwrdClm'; { info route: the card shows a filed claim }
@@ -469,6 +474,13 @@ end;
 function RouteCmdSettingsBack: String;
 begin
   Result:=_dSetBack;
+end;
+
+function RouteCmdRightsHide(aChat: Int64): String;
+begin
+  { "rights hide <chat>": 27 bytes with the widest chat id, well under the
+    64-byte callback limit }
+  Result:=_dRghts+' '+_dtHide+' '+aChat.ToString;
 end;
 
 function RouteMsgUsrPrvcy: String;

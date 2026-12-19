@@ -186,6 +186,14 @@ msgstr ""
 msgid "Your rating is %d"
 msgstr ""
 
+#: rights_notice._sbtnhide
+msgid "Hide"
+msgstr ""
+
+#: rights_notice._sfbmodsonly
+msgid "Moderators only"
+msgstr ""
+
 #: rights_notice._sfbnodelete
 msgid "The bot lacks the admin right to delete messages. Grant it in the admin rights"
 msgstr ""
@@ -200,6 +208,10 @@ msgstr ""
 
 #: rights_notice._sfbtooold
 msgid "The message is older than 48 hours, Telegram forbids deleting it"
+msgstr ""
+
+#: rights_notice._sgrpnorights
+msgid "The bot lacks the administrator rights (message deletion, member restriction) — spam in this chat is not being stopped. Grant the rights or hide this notice"
 msgstr ""
 
 #: telegram_cmn._sbndusr

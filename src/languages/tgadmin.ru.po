@@ -215,6 +215,16 @@ msgctxt "actionadminhelper._syrrtng"
 msgid "Your rating is %d"
 msgstr "Ваш рейтинг %d"
 
+#: rights_notice._sbtnhide
+msgctxt "rights_notice._sbtnhide"
+msgid "Hide"
+msgstr "Скрыть"
+
+#: rights_notice._sfbmodsonly
+msgctxt "rights_notice._sfbmodsonly"
+msgid "Moderators only"
+msgstr "Только для модераторов"
+
 #: rights_notice._sfbnodelete
 msgctxt "rights_notice._sfbnodelete"
 msgid "The bot lacks the admin right to delete messages. Grant it in the admin rights"
@@ -234,6 +244,11 @@ msgstr "Боту не хватает прав администратора: бл
 msgctxt "rights_notice._sfbtooold"
 msgid "The message is older than 48 hours, Telegram forbids deleting it"
 msgstr "Сообщение старше 48 часов, Telegram запрещает его удаление"
+
+#: rights_notice._sgrpnorights
+msgctxt "rights_notice._sgrpnorights"
+msgid "The bot lacks the administrator rights (message deletion, member restriction) — spam in this chat is not being stopped. Grant the rights or hide this notice"
+msgstr "Боту не хватает прав администратора (удаление сообщений, блокировка участников) — спам в этом чате не останавливается. Выдайте права или скрымите это сообщение"
 
 #: telegram_cmn._sbndusr
 msgctxt "telegram_cmn._sbndusr"

@@ -24,6 +24,7 @@ type
     procedure GroupSettingsRouteFormat;
     procedure GroupSettingsJoinRouteFormat;
     procedure JoinSpamRouteFormat;
+    procedure RightsHideRouteFormat;
     procedure SettingsBackRouteFormat;
     procedure MessageUrlForPublicChat;
     procedure MessageUrlForPrivateChat;
@@ -270,6 +271,23 @@ begin
   finally
     aParts.Free;
   end;
+end;
+
+procedure TTestTelegramRoutes.RightsHideRouteFormat;
+var
+  aParts: TStringList;
+begin
+  aParts:=SplitRoute(RouteCmdRightsHide(-1001149179557));
+  try
+    CheckEquals(3, aParts.Count, 'rights hide route must have 3 tokens');
+    CheckEquals('rights', aParts[0], 'route prefix');
+    CheckEquals('hide', aParts[1], 'hide marker');
+    CheckEquals('-1001149179557', aParts[2], 'chat id token');
+  finally
+    aParts.Free;
+  end;
+  { The widest chat id stays under the 64-byte callback limit of Telegram }
+  CheckTrue(Length(RouteCmdRightsHide(-1001149179557))<=64, 'route must fit the 64-byte callback limit');
 end;
 
 procedure TTestTelegramRoutes.SettingsBackRouteFormat;

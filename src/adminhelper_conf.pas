@@ -45,6 +45,7 @@ type
     FDebug: TDebugInfo;
     FGuardRate: Integer;
     FNewbieDays: Integer;
+    FNoticeHours: Integer;
     FPatrolRate: Integer;
     FPort: Integer;
     FServiceAdmin: Int64;
@@ -63,6 +64,9 @@ type
     property PatrolRate: Integer read FPatrolRate write FPatrolRate;
     property GuardRate: Integer read FGuardRate write FGuardRate;
     property NewbieDays: Integer read FNewbieDays write FNewbieDays;
+    { How long the group's unhidden admin-rights notice stays before the bot
+      removes it, and how long a chat stays silent after one notice }
+    property NoticeHours: Integer read FNoticeHours write FNoticeHours;
     property ServiceAdmin: Int64 read FServiceAdmin write FServiceAdmin;
 
   end;
@@ -97,6 +101,7 @@ begin
   FPatrolRate:=11;
   FGuardRate:=FPatrolRate*3;
   FNewbieDays:=7;
+  FNoticeHours:=24;
 end;
 
 destructor TConf.Destroy;

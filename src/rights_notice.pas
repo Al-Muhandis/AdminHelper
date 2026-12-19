@@ -5,7 +5,7 @@ unit rights_notice;
 interface
 
 uses
-  SysUtils, StrUtils, tgsendertypes, adminhelper_orm, telegram_failures
+  SysUtils, StrUtils, fpjson, tgsendertypes, adminhelper_orm, telegram_failures
   ;
 
 type
@@ -46,7 +46,25 @@ function NewFailure(aChat, aUser: Int64; aMessageID: Integer; aCauses: TNotifyCa
   the handlers' own because the machinery runs deeper than every press }
 procedure ReportActionFailure(aBot: TTelegramSender; aORM: TBotORM; const aFailure: TRightsFailure);
 
+{ Removes the expired notice of the chat: Telegram lets a bot delete its own
+  messages without any rights, so the lazy sweep needs none. Called on the
+  chat's own events - the incoming messages are its timer }
+procedure SweepStaleNotice(aBot: TTelegramSender; aChat: Int64);
+
+{ Drops the stored notice without touching Telegram: the Hide press and the
+  sweep have removed the message already, and a hidden notice reopens the
+  window }
+procedure ForgetNotice(aChat: Int64);
+
+resourcestring
+  { The alert the non-moderator pressers of the Hide entry read }
+  _sFbModsOnly = 'Moderators only';
+
 implementation
+
+uses
+  adminhelper_conf, telegram_cmn
+  ;
 
 resourcestring
   _sFbNoDelete = 'The bot lacks the admin right to delete messages. Grant it in the admin rights';
@@ -54,9 +72,28 @@ resourcestring
   _sFbNoRights = 'The bot lacks the admin rights: restricting members, deleting messages. '+
     'Grant them in the admin rights';
   _sFbTooOld = 'The message is older than 48 hours, Telegram forbids deleting it';
+  _sBtnHide = 'Hide';
+  _sGrpNoRights = 'The bot lacks the administrator rights (message deletion, member restriction) '+
+    '— spam in this chat is not being stopped. Grant the rights or hide this notice';
 
 const
   _ActionNames: array[TBotAction] of String = ('Ban', 'Delete', 'GetChat');
+
+type
+  { The group notice in flight: one per chat, the id lets the sweep and the
+    Hide press delete it, the stamp throttles the window }
+  TNoticeEntry = record
+    Chat: Int64;
+    MessageID: Integer;
+    At: TDateTime;
+  end;
+
+var
+  { The state survives single requests - the router creates a TAdminHelper
+    per update - and dies with the process: after a restart the first
+    failure posts a fresh notice, the stale one hides after its window }
+  _Notices: array of TNoticeEntry;
+  _NoticesLock: TRTLCriticalSection;
 
 { The missing rights and the expired message get their own sentences: both
   can come out of a single verdict, and the too-old one is no fault of the
@@ -84,6 +121,115 @@ begin
       Result:=_sFbTooOld;
 end;
 
+{ The message the last successful send created: fp-telegram keeps the API's
+  response object until the next request }
+function SentMessageID(aBot: TTelegramSender): Integer;
+begin
+  Result:=0;
+  if Assigned(aBot.JSONResponse) and (aBot.JSONResponse.JSONType=jtObject) then
+    Result:=TJSONObject(aBot.JSONResponse).Get('message_id', 0);
+end;
+
+{ The stored notice of the chat, or -1; the caller holds the lock }
+function FindNotice(aChat: Int64): Integer;
+var
+  I: Integer;
+begin
+  Result:=-1;
+  for I:=0 to High(_Notices) do
+    if _Notices[I].Chat=aChat then
+      Exit(I);
+end;
+
+procedure SweepStaleNotice(aBot: TTelegramSender; aChat: Int64);
+var
+  aMessageID: Integer;
+  aIdx: Integer;
+begin
+  aMessageID:=0;
+  EnterCriticalSection(_NoticesLock);
+  try
+    aIdx:=FindNotice(aChat);
+    if aIdx>=0 then
+      if (Now-_Notices[aIdx].At)>=Conf.NoticeHours/24 then
+      begin
+        aMessageID:=_Notices[aIdx].MessageID;
+        Delete(_Notices, aIdx, 1);
+      end;
+  finally
+    LeaveCriticalSection(_NoticesLock);
+  end;
+  if aMessageID<>0 then
+    { The bot may delete its own messages in a group without any rights, so
+      a refusal here means the message is long gone: logged, not retried }
+    if not aBot.deleteMessage(aChat, aMessageID) then
+      aBot.Logger.Error(Format('Notice cleanup failed: chat #%d, message #%d: %s',
+        [aChat, aMessageID, aBot.LastErrorDescription]));
+end;
+
+procedure ForgetNotice(aChat: Int64);
+var
+  aIdx: Integer;
+begin
+  EnterCriticalSection(_NoticesLock);
+  try
+    aIdx:=FindNotice(aChat);
+    if aIdx>=0 then
+      Delete(_Notices, aIdx, 1);
+  finally
+    LeaveCriticalSection(_NoticesLock);
+  end;
+end;
+
+{ Posts the notice with its Hide entry and starts the chat's window }
+function PostChatNotice(aBot: TTelegramSender; aChat: Int64): Boolean;
+var
+  aMarkup: TReplyMarkup;
+  aMessageID: Integer;
+begin
+  Result:=False;
+  aMarkup:=TReplyMarkup.Create;
+  try
+    aMarkup.CreateInlineKeyBoard.Add.AddButton(_sBtnHide, RouteCmdRightsHide(aChat));
+    if not aBot.sendMessage(aChat, _sGrpNoRights, pmDefault, False, aMarkup) then
+    begin
+      aBot.Logger.Error(Format('Rights notice to chat #%d failed: %s', [aChat, aBot.LastErrorDescription]));
+      Exit;
+    end;
+  finally
+    aMarkup.Free;
+  end;
+  aMessageID:=SentMessageID(aBot);
+  EnterCriticalSection(_NoticesLock);
+  try
+    SetLength(_Notices, Length(_Notices)+1);
+    _Notices[High(_Notices)].Chat:=aChat;
+    _Notices[High(_Notices)].MessageID:=aMessageID;
+    _Notices[High(_Notices)].At:=Now;
+  finally
+    LeaveCriticalSection(_NoticesLock);
+  end;
+  Result:=True;
+end;
+
+{ The group half of a rights failure: the expired notice goes first, a
+  notice still inside its window spares the group a repetition }
+procedure ReportChatNotice(aBot: TTelegramSender; const aFailure: TRightsFailure);
+var
+  aThrottled: Boolean;
+begin
+  SweepStaleNotice(aBot, aFailure.Chat);
+  EnterCriticalSection(_NoticesLock);
+  try
+    aThrottled:=FindNotice(aFailure.Chat)>=0;
+  finally
+    LeaveCriticalSection(_NoticesLock);
+  end;
+  if aThrottled then
+    Exit;
+  PostChatNotice(aBot, aFailure.Chat);
+end;
+
 procedure LogActionFailure(aBot: TTelegramSender; aAction: TBotAction; aChat, aUser: Int64;
   aMessageID: Integer; aCause: TNotifyCause);
 begin
@@ -105,23 +251,34 @@ end;
 
 procedure ReportActionFailure(aBot: TTelegramSender; aORM: TBotORM; const aFailure: TRightsFailure);
 var
+  aRights: TNotifyCauses;
   aText: String;
 begin
-  { The preventive branches report through the chat notice instead; nothing
-    in the classifier's remaining causes has a sentence for the presser }
-  if aFailure.Presser=0 then
-    Exit;
-  if aFailure.Causes*[nrNoRestrict, nrNoDelete, nrDeleteTooOld]=[] then
-    Exit;
-  if not aORM.IsModerator(aFailure.Chat, aFailure.Presser) then
-    Exit;
-  aText:=FeedbackText(aFailure.Causes);
-  if aFailure.CallbackID<>EmptyStr then
-    aBot.answerCallbackQuery(aFailure.CallbackID, aText, True, EmptyStr, 5000)
-  else
-    if not aBot.sendMessage(aFailure.Presser, aText) then
-      aBot.Logger.Error(Format('Rights feedback to #%d failed: %s',
-        [aFailure.Presser, aBot.LastErrorDescription]));
+  aRights:=aFailure.Causes*[nrNoRestrict, nrNoDelete];
+  { The presser hears of the rights and the too-old refusals; nothing in the
+    classifier's remaining causes has a sentence for him }
+  if (aFailure.Presser<>0) and
+    (aFailure.Causes*[nrNoRestrict, nrNoDelete, nrDeleteTooOld]<>[]) and
+    aORM.IsModerator(aFailure.Chat, aFailure.Presser) then
+  begin
+    aText:=FeedbackText(aFailure.Causes);
+    if aFailure.CallbackID<>EmptyStr then
+      aBot.answerCallbackQuery(aFailure.CallbackID, aText, True, EmptyStr, 5000)
+    else
+      if not aBot.sendMessage(aFailure.Presser, aText) then
+        aBot.Logger.Error(Format('Rights feedback to #%d failed: %s',
+          [aFailure.Presser, aBot.LastErrorDescription]));
+  end;
+  { The group notice rides only on the missing rights: a too-old delete is
+    no fault of the bot's rights }
+  if aRights<>[] then
+    ReportChatNotice(aBot, aFailure);
 end;
+
+initialization
+  InitCriticalSection(_NoticesLock);
+
+finalization
+  DoneCriticalSection(_NoticesLock);
 
 end.

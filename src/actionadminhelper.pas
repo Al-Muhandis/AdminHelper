@@ -23,6 +23,7 @@ type
       const aCallbackID: String);
     procedure BtClbckGroupSettings({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckJoinSpam({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
+    procedure BtClbckRights({%H-}ASender: TObject; ACallback: TCallbackQueryObj);
     procedure BtClbckMessage({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckSettings({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckSettingsBack({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
@@ -92,6 +93,10 @@ type
     { Replaces the keyboard of the card the callback came from with a single
       inert entry repeating the answer given to the press }
     procedure ReplaceCardKeyboard(const aLabel: String);
+    { True for a moderator of the chat and for a chat admin Telegram names:
+      the stored chatmembers can lag behind /update, the admins must still
+      hide the notice }
+    function PresserMayHide(aChat, aUser: Int64): Boolean;
   protected
     property BotConfig: TBotConf read FBotConfig write FBotConfig;
     property Current: TCurrentEvent read GetCurrent;
@@ -407,6 +412,45 @@ begin
   Bot.UpdateProcessed:=True;
 end;
 
+{ The rights notice of the group: rights hide <chat> deletes the notice -
+  moderators of the chat and the chat admins answer, the rest read the
+  alert. A hidden notice reopens the window: the next failure posts a fresh
+  one }
+procedure TAdminHelper.BtClbckRights(ASender: TObject; ACallback: TCallbackQueryObj);
+var
+  aChat: Int64;
+begin
+  if not TryStrToInt64(ExtractDelimited(3, ACallback.Data, [' ']), aChat) then
+    Exit;
+  if PresserMayHide(aChat, ACallback.From.ID) then
+  begin
+    if Assigned(ACallback.Message) then
+      if not Bot.deleteMessage(ACallback.Message.ChatId, ACallback.Message.MessageId) then
+        LogActionFailure(Bot, baDelete, aChat, ACallback.From.ID, ACallback.Message.MessageId,
+          ClassifyActionFailure(baDelete, Bot.LastErrorDescription));
+    ForgetNotice(aChat);
+    Bot.answerCallbackQuery(ACallback.ID, EmptyStr, False, EmptyStr, 0);
+  end
+  else
+    Bot.answerCallbackQuery(ACallback.ID, _sFbModsOnly, True, EmptyStr, 5000);
+  Bot.UpdateProcessed:=True;
+end;
+
+function TAdminHelper.PresserMayHide(aChat, aUser: Int64): Boolean;
+var
+  aMember: TTelegramChatMember;
+begin
+  Result:=ORM.IsModerator(aChat, aUser);
+  if Result then
+    Exit;
+  if Bot.getChatMember(aChat, aUser, aMember) then
+    try
+      Result:=aMember.StatusType in [msCreator, msAdministrator];
+    finally
+      aMember.Free;
+    end;
+end;
+
 function TAdminHelper.NotifySettingsMarkup(aUser: Int64; var aMsg: String): TReplyMarkup;
 var
   aChats: TopfChatMembers.TEntities;
@@ -636,6 +680,9 @@ begin
   end;
   if not Current.IsGroup then
     Exit;
+  { The lazy auto-delete of an unhidden rights notice: the chat's own
+    messages are its timer }
+  SweepStaleNotice(Bot, Current.InspectedChat.ID);
   { Check if there is a service message (without text or media) }
   if Current.ContentType=cntUnknown then
     Exit;
@@ -1535,6 +1582,7 @@ begin
   Bot.CallbackHandlers[_dGrpSet]:=@BtClbckGroupSettings;
   Bot.CallbackHandlers[_dSetBack]:=@BtClbckSettingsBack;
   Bot.CallbackHandlers[_dJnSpm]:=@BtClbckJoinSpam;
+  Bot.CallbackHandlers[_dRghts]:=@BtClbckRights;
   Bot.CommandHandlers['/update']:=@BtCmndUpdate;
   Bot.CommandHandlers['/settings']:=@BtCmndSettings;
   Bot.CommandHandlers['/savefilter']:=@BtCmndSaveFilters;
