@@ -718,50 +718,34 @@ end;
 procedure TBotORM.RunWrite(aProc: TdTransactionProc);
 var
   aOwned: Boolean;
-
-  procedure RollbackIfOwned;
-  begin
-    if aOwned and Con.InTransaction then
-      Con.Rollback;
-  end;
-
 begin
-  { The unit owns its transaction: StartTransaction adopts the implicit one
-    a preceding read may have started (or opens a fresh one), Commit closes
-    what this unit wrote. A nested unit joins the outer scope: Explicit is
-    already True, so it neither starts nor commits }
+  { The unit owns its transaction: the library scope adopts the implicit one
+    a preceding read may have started (or opens a fresh one), commits it on
+    success and rolls it back on error; a nested unit joins the outer scope
+    and neither starts nor commits anything. Ownership is captured at entry,
+    while no scope is running yet: the library rolls a joined transaction
+    back before the error reaches this frame, so the explicit flag has
+    already fallen by the time the except runs - a check against the live
+    flag would let a nested settlement retry alone, committing claims for a
+    verdict the rollback just erased. Only the unit that owned the scope
+    retries after a transient disconnect: it reconnects and replays the
+    whole unit, the nested write leaving the replay to its outer unit as a
+    whole }
   aOwned:=not Con.ExplicitTransaction;
-  if aOwned then
-    Con.StartTransaction;
   try
-    aProc;
-    if aOwned then
-      Con.Commit;
+    Con.RunInTransaction(aProc);
   except
-    on E: Exception do
-    begin
-      RollbackIfOwned;
-      { Only the unit that owns the transaction retries after a transient
-        disconnect: a nested write lets its outer unit reconnect and replay
-        as a whole }
-      if not (aOwned and (E is ESQLDatabaseError) and CheckDisconnectErr(E.Message)) then
+    on E: ESQLDatabaseError do
+      if aOwned and CheckDisconnectErr(E.Message) then
+      begin
+        Con.Logger.Log(ltCustom,
+          'RunWrite. Warning: the error occurred during connection. Try reconnecting again');
+        Con.Connected:=False;
+        Con.Connected:=True;
+        Con.RunInTransaction(aProc);
+      end
+      else
         raise;
-      Con.Logger.Log(ltCustom,
-        'RunWrite. Warning: the error occurred during connection. Try reconnecting again');
-      Con.Connected:=False;
-      Con.Connected:=True;
-      aOwned:=not Con.ExplicitTransaction;
-      if aOwned then
-        Con.StartTransaction;
-      try
-        aProc;
-        if aOwned then
-          Con.Commit;
-      except
-        RollbackIfOwned;
-        raise;
-      end;
-    end;
   end;
 end;
 
