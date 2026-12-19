@@ -19,7 +19,8 @@ type
     FCurrent: TCurrentEvent;
     procedure AdminSpamVerdict(const aIsSpamStr, aCallbackID: String; aInspectedChat, aExecutor: Int64;
       aInspectedMessage: Integer);
-    procedure AdminReactionVerdict(const aIsSpamStr: String; aInspectedChat, aInspectedUser, aExecutor: Int64);
+    procedure AdminReactionVerdict(const aIsSpamStr: String; aInspectedChat, aInspectedUser, aExecutor: Int64;
+      const aCallbackID: String);
     procedure BtClbckGroupSettings({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckJoinSpam({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
     procedure BtClbckMessage({%H-}ASender: TObject; {%H-}ACallback: TCallbackQueryObj);
@@ -212,7 +213,7 @@ var
   procedure AdminVerdict;
   begin
     if aIsReaction then
-      AdminReactionVerdict(aPar, aInspectedChat, aPar3, aCurrentUserID)
+      AdminReactionVerdict(aPar, aInspectedChat, aPar3, aCurrentUserID, ACallback.ID)
     else begin
       Current.InspectedMessage:=ACallback.Message.Text;
       AdminSpamVerdict(aPar, ACallback.ID, aInspectedChat, aCurrentUserID,  aPar3);
@@ -387,8 +388,13 @@ begin
       Bot.Logger.Info(Format('Join spam verdict: chat #%d, member #%d by moderator #%d',
         [aChat, aUserID, ACallback.From.ID]));
       if not Bot.banChatMember(aChat, aUserID) then
+      begin
         LogActionFailure(Bot, baBan, aChat, aUserID, 0,
           ClassifyActionFailure(baBan, Bot.LastErrorDescription));
+        { The presser hears of the failed ban right on his tap }
+        ReportActionFailure(Bot, ORM, NewFailure(aChat, aUserID, 0,
+          [ClassifyActionFailure(baBan, Bot.LastErrorDescription)], ACallback.From.ID, ACallback.ID));
+      end;
       { The global spammer status turns every further join into an instant ban }
       ORM.SaveUserSpamStatus(aUserID, aName);
       { The verdict replaces the keyboard, so the other moderators see it done;
@@ -787,6 +793,7 @@ procedure TAdminHelper.BtClbckFSpm(ASender: TObject; ACallback: TCallbackQueryOb
 var
   aAuthor: TTelegramUserObj;
   aCanBeSilent, aCanVerdict, aHasText, aIsNewbie, aIsSpam: Boolean;
+  aCauses: TNotifyCauses;
   aChatObj: TTelegramChatObj;
   aChatID, aUserID: Int64;
   aDefenderStatus: TDefenderStatus;
@@ -999,10 +1006,15 @@ begin
           case ORM.ApplyVerdict(aKey, True, ACallback.From.ID) of
             voNew, voOverturn: Train(True);
           end;
-        Current.ProcessComplaint(aCanBeSilent, aSpamStatus);
+        aCauses:=Current.ProcessComplaint(aCanBeSilent, aSpamStatus);
         if aSpamStatus=_msSpam then
+        begin
+          { The verdict executor hears of a failed ban right on his tap }
+          ReportActionFailure(Bot, ORM, NewFailure(aChatID, aUserID, aMsgID, aCauses,
+            ACallback.From.ID, ACallback.ID));
           ChangeKeyboardAfterCheckedOut(True, aUserID, aName, False,
             RouteCmdSpamLastChecking(aChatID, aMsgID, True))
+        end
         else begin
           { The moderators of the source chat pass the verdict on their card }
           Toast(_sFrwrdFlD);
@@ -1092,6 +1104,7 @@ end;
 
 procedure TAdminHelper.SendComplaint;
 var
+  aCauses: TNotifyCauses;
   aSpamStatus, aRate: Integer;
   aIsNewbie, aCanBeSilentBan: Boolean;
   aDefenderStatus: TDefenderStatus;
@@ -1109,7 +1122,12 @@ begin
     end;
   aCanBeSilentBan:=aIsNewbie and (aDefenderStatus>=dsGuard);
   Current.ComplainantRate:=aRate;
-  Current.ProcessComplaint(aCanBeSilentBan, aSpamStatus);
+  aCauses:=Current.ProcessComplaint(aCanBeSilentBan, aSpamStatus);
+  { The complainant whose report executed the verdict hears of a failed ban
+    in the private chat: his report came without a callback to alert }
+  if aSpamStatus=_msSpam then
+    ReportActionFailure(Bot, ORM, NewFailure(Current.InspectedChat.ID, Current.InspectedUser.ID,
+      Current.InspectedMessageID, aCauses, Current.Complainant.ID, EmptyStr));
   { A complaint that is a verdict in its own right also decides the claims
     filed on a forward of the message; one waiting for the moderators does
     not yet }
@@ -1211,6 +1229,7 @@ end;
 procedure TAdminHelper.AdminSpamVerdict(const aIsSpamStr, aCallbackID: String; aInspectedChat, aExecutor: Int64;
   aInspectedMessage: Integer);
 var
+  aCauses: TNotifyCauses;
   aIsSpam: Boolean;
   aUndoRoute: String;
 begin
@@ -1226,8 +1245,11 @@ begin
   begin
     if ORM.ModifyMessageIfNotChecked(aIsSpam, aExecutor) then
     begin
-      Current.BanOrNotToBan(aInspectedChat, ORM.Message.User,  ORM.Message.UserName, aInspectedMessage, aIsSpam,
-        aExecutor);
+      aCauses:=Current.BanOrNotToBan(aInspectedChat, ORM.Message.User,  ORM.Message.UserName, aInspectedMessage,
+        aIsSpam, aExecutor);
+      { The presser hears of a failed delete or ban right on his tap }
+      ReportActionFailure(Bot, ORM, NewFailure(aInspectedChat, ORM.Message.User, aInspectedMessage,
+        aCauses, aExecutor, aCallbackID));
       if not Current.InspectedMessage.IsEmpty then
         _SpamFilterWorker.Train(Current, aIsSpam);
       ChangeKeyboardAfterCheckedOut(aIsSpam, ORM.Message.User, ORM.Message.UserName, False, aUndoRoute);
@@ -1254,15 +1276,20 @@ begin
 end;
 
 procedure TAdminHelper.AdminReactionVerdict(const aIsSpamStr: String; aInspectedChat, aInspectedUser,
-  aExecutor: Int64);
+  aExecutor: Int64; const aCallbackID: String);
 var
+  aCauses: TNotifyCauses;
   aIsSpam: Boolean;
 begin
   if not TryStrToBool(aIsSpamStr, aIsSpam) then
     Exit;
   if ORM.GetReaction(aInspectedChat, aInspectedUser) then
   begin
-    Current.BanReactionSpam(aInspectedChat, ORM.Reaction.User,  ORM.Reaction.UserName, aIsSpam, aExecutor);
+    aCauses:=Current.BanReactionSpam(aInspectedChat, ORM.Reaction.User,  ORM.Reaction.UserName, aIsSpam,
+      aExecutor);
+    { The presser hears of a failed ban right on his tap }
+    ReportActionFailure(Bot, ORM, NewFailure(aInspectedChat, ORM.Reaction.User, ORM.Reaction.Message,
+      aCauses, aExecutor, aCallbackID));
     { The banned reaction author can be rolled back right on the card }
     if aIsSpam then
       ChangeKeyboardAfterCheckedOut(True, ORM.Reaction.User, ORM.Reaction.UserName,

@@ -214,6 +214,26 @@ msgctxt "actionadminhelper._syrrtng"
 msgid "Your rating is %d"
 msgstr ""
 
+#: rights_notice._sfbnodelete
+msgctxt "rights_notice._sfbnodelete"
+msgid "The bot lacks the admin right to delete messages. Grant it in the admin rights"
+msgstr ""
+
+#: rights_notice._sfbnorestrict
+msgctxt "rights_notice._sfbnorestrict"
+msgid "The bot lacks the admin right to restrict members. Grant it in the admin rights"
+msgstr ""
+
+#: rights_notice._sfbnorights
+msgctxt "rights_notice._sfbnorights"
+msgid "The bot lacks the admin rights: restricting members, deleting messages. Grant them in the admin rights"
+msgstr ""
+
+#: rights_notice._sfbtooold
+msgctxt "rights_notice._sfbtooold"
+msgid "The message is older than 48 hours, Telegram forbids deleting it"
+msgstr ""
+
 #: telegram_cmn._sbndusr
 msgctxt "telegram_cmn._sbndusr"
 msgid "Banned user"

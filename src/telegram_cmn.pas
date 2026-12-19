@@ -48,7 +48,11 @@ type
     function BanReactionSpam(aInspectedChat, aInspectedUser: Int64; const aInspectedUserName: String;
       aIsSpam: Boolean; aExecutor: Int64 = 0): TNotifyCauses;
     constructor Create(aBot: TTelegramSender; aBotORM: TBotORM);
-    procedure ProcessComplaint(aCanBeSilentBan: Boolean; aSpamStatus: Integer);
+    { The complaint machinery of an incoming report: stores the row, tells
+      the moderators when it is the first complaint and executes the instant
+      verdict. Returns what the verdict's calls failed with, empty when no
+      ban was attempted }
+    function ProcessComplaint(aCanBeSilentBan: Boolean; aSpamStatus: Integer): TNotifyCauses;
     procedure ProcessSpamReaction(aCanBeSilentBan: Boolean; aSpamStatus: Integer);
     function IsGroup: Boolean;
     procedure ClassifyMessage(aSpamFilter: TSpamFilter);
@@ -659,12 +663,13 @@ begin
   inherited Create;
 end;
 
-procedure TCurrentEvent.ProcessComplaint(aCanBeSilentBan: Boolean; aSpamStatus: Integer);
+function TCurrentEvent.ProcessComplaint(aCanBeSilentBan: Boolean; aSpamStatus: Integer): TNotifyCauses;
 var
   aInspectedUserName: String;
   aIsFirstComplaint: Boolean;
   aComplainant: Int64;
 begin
+  Result:=[];
   aInspectedUserName:=CaptionFromUser(InspectedUser);
   if Assigned(Complainant) then
     aComplainant:=Complainant.ID
@@ -680,7 +685,8 @@ begin
   if aSpamStatus=_msSpam then
     { The complainant rides into the context line as the executor: 0 names
       the bot's own decision }
-    BanOrNotToBan(InspectedChat.ID, InspectedUser.ID, aInspectedUserName, InspectedMessageID, True, aComplainant);
+    Result:=BanOrNotToBan(InspectedChat.ID, InspectedUser.ID, aInspectedUserName, InspectedMessageID, True,
+      aComplainant);
 end;
 
 procedure TCurrentEvent.ProcessSpamReaction(aCanBeSilentBan: Boolean; aSpamStatus: Integer);
