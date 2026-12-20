@@ -9,11 +9,16 @@ msgstr ""
 msgid "The user's ban was rolled back: unbanning and rating returning "
 msgstr ""
 
+#: actionadminhelper._sbtnback
+msgid "◀️ Back"
+msgstr ""
+
 #: actionadminhelper._schkhead
 msgid "The bot's rights in the moderated chats:"
 msgstr ""
 
 #: actionadminhelper._schkmiss
+#, object-pascal-format
 msgid "missing: %s"
 msgstr ""
 
@@ -25,16 +30,12 @@ msgstr ""
 msgid "message deletion"
 msgstr ""
 
-#: actionadminhelper._schknorestrict
-msgid "member restriction"
-msgstr ""
-
 #: actionadminhelper._schknone
 msgid "all the needed rights are in place"
 msgstr ""
 
-#: actionadminhelper._sbtnback
-msgid "◀️ Back"
+#: actionadminhelper._schknorestrict
+msgid "member restriction"
 msgstr ""
 
 #: actionadminhelper._scmplnntisfldbybt
@@ -239,7 +240,8 @@ msgid "The bot lacks the administrator rights (message deletion, member restrict
 msgstr ""
 
 #: rights_notice._ssvcnorights
-msgid "The bot lacks the administrator rights (message deletion, member restriction) — spam is not being stopped"
+#, object-pascal-format
+msgid "[%s]: the bot lacks the administrator rights (message deletion, member restriction) — spam is not being stopped"
 msgstr ""
 
 #: telegram_cmn._sbndusr

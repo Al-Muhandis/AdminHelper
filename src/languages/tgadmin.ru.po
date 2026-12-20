@@ -21,12 +21,17 @@ msgctxt "actionadminhelper._sbnrlbck"
 msgid "The user's ban was rolled back: unbanning and rating returning "
 msgstr "Бан пользователя был отменён: разблокировка и возврат рейтинга"
 
+#: actionadminhelper._sbtnback
+msgid "◀️ Back"
+msgstr ""
+
 #: actionadminhelper._schkhead
 msgctxt "actionadminhelper._schkhead"
 msgid "The bot's rights in the moderated chats:"
 msgstr "Права бота в модерируемых чатах:"
 
 #: actionadminhelper._schkmiss
+#, object-pascal-format
 msgctxt "actionadminhelper._schkmiss"
 msgid "missing: %s"
 msgstr "нет: %s"
@@ -41,19 +46,15 @@ msgctxt "actionadminhelper._schknodelete"
 msgid "message deletion"
 msgstr "удаление сообщений"
 
-#: actionadminhelper._schknorestrict
-msgctxt "actionadminhelper._schknorestrict"
-msgid "member restriction"
-msgstr "блокировка участников"
-
 #: actionadminhelper._schknone
 msgctxt "actionadminhelper._schknone"
 msgid "all the needed rights are in place"
 msgstr "все нужные права есть"
 
-#: actionadminhelper._sbtnback
-msgid "◀️ Back"
-msgstr ""
+#: actionadminhelper._schknorestrict
+msgctxt "actionadminhelper._schknorestrict"
+msgid "member restriction"
+msgstr "блокировка участников"
 
 #: actionadminhelper._scmplnntisfldbybt
 msgctxt "actionadminhelper._scmplnntisfldbybt"
@@ -281,9 +282,10 @@ msgid "The bot lacks the administrator rights (message deletion, member restrict
 msgstr "Боту не хватает прав администратора (удаление сообщений, блокировка участников) — спам в этом чате не останавливается. Выдайте права или скрымите это сообщение"
 
 #: rights_notice._ssvcnorights
+#, object-pascal-format
 msgctxt "rights_notice._ssvcnorights"
-msgid "The bot lacks the administrator rights (message deletion, member restriction) — spam is not being stopped"
-msgstr "Боту не хватает прав администратора (удаление сообщений, блокировка участников) — спам не останавливается"
+msgid "[%s]: the bot lacks the administrator rights (message deletion, member restriction) — spam is not being stopped"
+msgstr "[%s]: Боту не хватает прав администратора (удаление сообщений, блокировка участников) — спам не останавливается"
 
 #: telegram_cmn._sbndusr
 msgctxt "telegram_cmn._sbndusr"
