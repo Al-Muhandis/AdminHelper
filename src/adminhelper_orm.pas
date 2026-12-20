@@ -265,7 +265,6 @@ type
     FSettleOverturn: Boolean;
     procedure AddChatMember(aChat, aUser: Int64; aModerator: Boolean); // Without Apply table
     function Con: TdSQLdbConnector;
-    class procedure CreateDB({%H-}aConnection: TdSQLdbConnector);
     function GetClaim: TClaim;
     function GetMessage: TTelegramMessage;
     function GetopChatMembers: TopfChatMembers;
@@ -711,11 +710,6 @@ begin
   finally
     LeaveCriticalSection(_DBConnectLock);
   end;
-end;
-
-class procedure TBotORM.CreateDB(aConnection: TdSQLdbConnector);
-begin
-  { #todo : Create tables }
 end;
 
 procedure TBotORM.RunWrite(aProc: TdTransactionProc);
