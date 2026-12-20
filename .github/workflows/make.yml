@@ -30,6 +30,12 @@ jobs:
       with:
         submodules: true
 
+    - name: Checkout fp-telegram
+      uses: actions/checkout@v7
+      with:
+        repository: Al-Muhandis/fp-telegram
+        path: use/fp-telegram
+
     - name: Build
       shell: bash
       run: |
