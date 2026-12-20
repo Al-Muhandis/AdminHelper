@@ -49,7 +49,6 @@ type
     property InspectedChat: TTelegramChatObj read FInspectedChat write SetInspectedChat;
     property Complainant: TTelegramUserObj read FComplainant write SetComplainant;
     property IsSpam: Boolean read FIsSpam write FIsSpam;
-    property TaskCommand: TFilterTaskCommand read FTaskCommand;
   end;
 
   TCustomSpamFilterThread = specialize TgTaskWorkerThread<TSpamFilterTask>;

@@ -207,7 +207,6 @@ type
   TopfVerdicts = specialize TdGSQLdbEntityOpf<TVerdict>;
 
   TInt64List = specialize TFPGList<Int64>;
-  TIntList = specialize TFPGList<Integer>;
 
   { What became of a verdict passed on a content key }
   TVerdictOutcome = (
@@ -371,7 +370,6 @@ type
     function UserByID(aUserID: Int64): TBotUser;
     { Drops and reopens the shared DB connection after CheckDisconnectErr }
     procedure Reconnect;
-    property DBConfig: TDBConf read FDBConfig write FDBConfig;
     property LogFileName: String read FLogFileName write FLogFileName;
     property Message: TTelegramMessage read GetMessage;
     property Reaction: TTelegramReaction read GetReaction;

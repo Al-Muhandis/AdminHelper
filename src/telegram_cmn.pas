@@ -173,7 +173,6 @@ const
   _dSetBack =    'setb'; { callback route back to the settings list }
   _dJnSpm =      'jspam'; { callback route: ban a just-joined member as spam }
   _dRghts =      'rights'; { callback route: the group's admin-rights notice }
-  _dRctn =       'reaction';
   _dtR=          'r';  // rollback ban action
   _dtRC=         'rc'; // confirmation of rollback ban action
   _dtJn=         'jn'; // selects the new-members flag on the per-group screen
