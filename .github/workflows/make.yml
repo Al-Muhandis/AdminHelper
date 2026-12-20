@@ -36,6 +36,12 @@ jobs:
         repository: Al-Muhandis/fp-telegram
         path: use/fp-telegram
 
+    - name: Checkout dopf
+      uses: actions/checkout@v7
+      with:
+        repository: pascal-libs/dopf
+        path: use/dopf
+
     - name: Build
       shell: bash
       run: |

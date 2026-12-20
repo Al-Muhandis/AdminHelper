@@ -10,9 +10,6 @@
 [submodule "use/taskworker"]
 	path = use/taskworker
 	url = https://github.com/Al-Muhandis/taskworker.git
-[submodule "use/dopf"]
-	path = use/dopf
-	url = https://github.com/pascal-libs/dopf.git
 [submodule "use/nbc_rt"]
 	path = use/nbc_rt
 	url = https://github.com/Al-Muhandis/NaiveBayesClassifier.git
